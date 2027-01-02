@@ -59,13 +59,13 @@ from pydantic import JsonValue
 
 # Package Library
 from pydelity.assembling.assembly import DOCUMENT_FILE_NAME
-from pydelity.assembling.chains import _Ancestry
+from pydelity.assembling.chains import Ancestry
 from pydelity.assembling.llm import StepModel, answer_basis, answer_name
 from pydelity.assembling.replay import PlannedDocumentAnswer
 from pydelity.assembling.schemas import (
     AnswerRecord,
     DocumentFile,
-    _verifier_outcome,
+    verifier_outcome,
 )
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import estimate_schema
@@ -102,12 +102,12 @@ from pydelity.proposing.schemas import (
     SectionNote,
 )
 from pydelity.proposing.validators import (
-    _schema_object,
-    _schema_problems,
-    _SchemaFile,
-    _section_exclusions,
+    SchemaFile,
     canonical_sha256,
     check_results,
+    schema_object,
+    schema_problems,
+    section_exclusions,
 )
 from pydelity.providers.profiles import PdfTransport
 from pydelity.review import (
@@ -119,7 +119,7 @@ from pydelity.review import (
 from pydelity.schema_versions import (
     SCHEMA_NOTES_SCHEMA_VERSION,
 )
-from pydelity.utils.answers import _Submission, prove_requests
+from pydelity.utils.answers import Submission, prove_requests
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import checked_bytes, path_status
 from pydelity.utils.fingerprints import fingerprint, prompt_hash
@@ -259,7 +259,7 @@ def _left_out_issues(
         The section checks report missing reasons and duplicate entries.
     """
 
-    left_out = _section_exclusions(sections)
+    left_out = section_exclusions(sections)
     if not left_out:
         return []
 
@@ -344,7 +344,7 @@ def _notes(plan: "SchemaPlan") -> SchemaNotesFile:
             kind=answer_file.kind,
             page_index=None,
             target=None,
-            verification=_verifier_outcome(answer_file.verification),
+            verification=verifier_outcome(answer_file.verification),
         )
     # The check failures come first, then the verifier's problems no correction
     # fixed, then the answer and review that saw the document as text, then the
@@ -493,7 +493,7 @@ def _part_notes(parts: list[PartAnswer], *, document: DocumentFile) -> list[Part
     # The heading path of each box, from the first unit of the reading flow it holds,
     # found by walking up from each unit's box through the boxes it sits in.
     box_paths: dict[str, list[str]] = {}
-    index = _Ancestry(document.containers)
+    index = Ancestry(document.containers)
     for unit in document.units:
         path = sections.get(unit.id, unit.section_path_text)
         for piece in unit.pieces:
@@ -532,7 +532,7 @@ def _plan(
         if request.needed and folder is not None
         else {}
     )
-    answer = PlannedDocumentAnswer(_sources=sources, request=request)._stored(
+    answer = PlannedDocumentAnswer(request=request, sources=sources).stored(
         verify=verify
     )
     return SchemaPlan(answer=answer, notes=None, source=source, verify=verify)
@@ -553,14 +553,14 @@ def _prepare_overwrite(folder: OutputFolder, *, source: "SchemaSource") -> None:
         logger.debug("Removed {path}, for overwrite", path=folder.folder / name)
 
 
-def _read_schema(path: Path) -> _SchemaFile:
+def _read_schema(path: Path) -> SchemaFile:
     """Read and check a schema file, keeping each problem with it."""
 
     try:
         data = checked_bytes(path)
     except (OSError, OutputError) as error:
-        return _SchemaFile(problems=[f"the file cannot be read: {error}"])
-    return _schema_object(data)
+        return SchemaFile(problems=[f"the file cannot be read: {error}"])
+    return schema_object(data)
 
 
 def _recorded_source(
@@ -722,7 +722,7 @@ def _settings(config: Config) -> SchemaSettings:
 
 def _submissions(
     request: SchemaRequest, *, folder: OutputFolder, quiet: bool
-) -> dict[str, _Submission[_AnswerFile]]:
+) -> dict[str, Submission[_AnswerFile]]:
     """Open the saved schema answers with their producer and review records."""
 
     sources = {}
@@ -1065,7 +1065,7 @@ def current_notes(
     ):
         return None
     if isinstance(inputs, MappingInputs) and (
-        inputs.schema_sha256 != source.sha256 or _schema_problems(notes.domain_schema)
+        inputs.schema_sha256 != source.sha256 or schema_problems(notes.domain_schema)
     ):
         return None
     plan = _plan(

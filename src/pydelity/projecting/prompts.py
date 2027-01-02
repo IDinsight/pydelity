@@ -366,7 +366,7 @@ def _copy_form(
     fields = ("properties", "required", "additionalProperties")
     record = object_node(node)
     properties = {key: node.pop(key) for key in fields if key in node}
-    if _verbatim_node(node):
+    if verbatim_node(node):
         _verbatim(node)
         return
 
@@ -388,50 +388,6 @@ def _copy_form(
             "anyOf": [{"required": ["copy"]}, {"required": ["quote", "from"]}],
         }
         node["else"] = ordinary
-
-
-def _copy_paths(schema: _Node) -> tuple[dict[str, bool], set[str]]:
-    """Find copy forms and child constraints that can apply alongside one.
-
-    Each copy path maps to whether its declarations include a record.
-    The second result holds paths that can share a child's copy form.
-
-    A reference, the local declaration and a selected choice all apply at
-    once. Two different alternatives of the same choice need not agree.
-    Compare children across declarations that can apply together, following
-    matching properties and array items through any further choices.
-    """
-
-    nodes = dict(schema_nodes(schema))
-    copies = {path for path, node in nodes.items() if _verbatim_node(node)}
-    if not copies:
-        return {}, set()
-    fields = {path: _fields(node=node, path=path) for path, node in nodes.items()}
-    declarations = {path: _linked(nodes=nodes, path=path) for path in nodes}
-    copies = {path for path, group in declarations.items() if group & copies}
-
-    pending: list[tuple[str, str]] = []
-    for path, group in declarations.items():
-        pending.extend((path, other) for other in group if other != path)
-        ref = nodes[path].get("$ref")
-        if isinstance(ref, str) and "anyOf" in nodes[path]:
-            targets = declarations.get(ref_pointer(ref), set())
-            pending.extend(product(targets, group - targets - {path}))
-
-    shared: set[str] = set()
-    seen: set[tuple[str, str]] = set()
-    while pending:
-        first, second = pending.pop()
-        if (first, second) in seen or first == second:
-            continue
-        seen.add((first, second))
-        for name in fields[first].keys() & fields[second].keys():
-            left, right = fields[first][name], fields[second][name]
-            if left in copies or right in copies:
-                shared.update({left, right} - copies)
-            pending.extend(product(declarations[left], declarations[right]))
-    records = {path for path, node in nodes.items() if object_node(node)}
-    return {path: not declarations[path].isdisjoint(records) for path in copies}, shared
 
 
 def _describe(node: dict[str, JsonValue], sentence: str) -> None:
@@ -619,12 +575,6 @@ def _verbatim(node: dict[str, JsonValue]) -> None:
         _describe(node, f"The text the copy or quote gives is one of {values}.")
 
 
-def _verbatim_node(node: _Node) -> bool:
-    """Tell whether this node explicitly requires a copy or quote for strings."""
-
-    return node.get("x-verbatim") is True and "string" in node_types(node)
-
-
 def answer_form(schema: _Node) -> dict[str, JsonValue]:
     """Make the answer form the model fills from the domain schema in use.
 
@@ -656,7 +606,7 @@ def answer_form(schema: _Node) -> dict[str, JsonValue]:
     form = copy.deepcopy(dict(schema))
     name = citation_property(schema)
     support = support_property(schema)
-    copies, shared = _copy_paths(schema)
+    copies, shared = copy_form_paths(schema)
     for pointer, node in schema_nodes(form):
         if not isinstance(node, dict):
             continue
@@ -695,6 +645,61 @@ def citation_property(schema: _Node) -> str:
     """
 
     return _property_name(schema, base=_CITATION_PROPERTY)
+
+
+def copy_form_paths(schema: _Node) -> tuple[dict[str, bool], set[str]]:
+    """Find copy forms and child constraints that can apply alongside one.
+
+    Each copy path maps to whether its declarations include a record.
+    The second result holds paths that can share a child's copy form.
+
+    A reference, the local declaration and a selected choice all apply at
+    once. Two different alternatives of the same choice need not agree.
+    Compare children across declarations that can apply together, following
+    matching properties and array items through any further choices.
+
+    Parameters
+    ----------
+    schema
+        The domain schema.
+
+    Returns
+    -------
+    tuple[dict[str, bool], set[str]]
+        Each copy path, with whether its declarations include a record, and the paths
+        that can share a child's copy form.
+    """
+
+    nodes = dict(schema_nodes(schema))
+    copies = {path for path, node in nodes.items() if verbatim_node(node)}
+    if not copies:
+        return {}, set()
+    fields = {path: _fields(node=node, path=path) for path, node in nodes.items()}
+    declarations = {path: _linked(nodes=nodes, path=path) for path in nodes}
+    copies = {path for path, group in declarations.items() if group & copies}
+
+    pending: list[tuple[str, str]] = []
+    for path, group in declarations.items():
+        pending.extend((path, other) for other in group if other != path)
+        ref = nodes[path].get("$ref")
+        if isinstance(ref, str) and "anyOf" in nodes[path]:
+            targets = declarations.get(ref_pointer(ref), set())
+            pending.extend(product(targets, group - targets - {path}))
+
+    shared: set[str] = set()
+    seen: set[tuple[str, str]] = set()
+    while pending:
+        first, second = pending.pop()
+        if (first, second) in seen or first == second:
+            continue
+        seen.add((first, second))
+        for name in fields[first].keys() & fields[second].keys():
+            left, right = fields[first][name], fields[second][name]
+            if left in copies or right in copies:
+                shared.update({left, right} - copies)
+            pending.extend(product(declarations[left], declarations[right]))
+    records = {path for path, node in nodes.items() if object_node(node)}
+    return {path: not declarations[path].isdisjoint(records) for path in copies}, shared
 
 
 def object_node(node: _Node) -> bool:
@@ -791,6 +796,23 @@ def support_property(schema: _Node) -> str:
     """Name the optional attribution list without shadowing a user property."""
 
     return _property_name(schema, base="$supports")
+
+
+def verbatim_node(node: _Node) -> bool:
+    """Tell whether this node explicitly requires a copy or quote for strings.
+
+    Parameters
+    ----------
+    node
+        The schema node.
+
+    Returns
+    -------
+    bool
+        Whether the node has ``x-verbatim`` and allows a string.
+    """
+
+    return node.get("x-verbatim") is True and "string" in node_types(node)
 
 
 def verifier_instructions(

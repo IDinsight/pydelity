@@ -117,7 +117,7 @@ from pydelity.projecting.places import (
     ordering_position,
     whitespace_free_form,
 )
-from pydelity.projecting.positions import _Partial, _Portions
+from pydelity.projecting.positions import PartialCharacter, Portions
 from pydelity.projecting.schemas import (
     Citation,
     ConflictValue,
@@ -125,16 +125,16 @@ from pydelity.projecting.schemas import (
     CoveragePlace,
     CoverageSection,
     CoverageSupport,
+    Destination,
     DomainObject,
     DomainString,
+    ItemSegment,
     MergeConflict,
     VerbatimRetry,
     WindowAnswerFile,
-    _Destination,
-    _ItemSegment,
 )
 from pydelity.projecting.support import (
-    _Origin,
+    ValueSource,
     final_support,
     reading_support,
     split_support,
@@ -193,7 +193,7 @@ class _Array:
     window: str
     pending: list["_Array"] = field(default_factory=list)
     record: tuple[str, ...] = ()
-    segments: list[_ItemSegment] = field(default_factory=list)
+    segments: list[ItemSegment] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -218,7 +218,7 @@ class _Context:
 
     cite: str
     support: str
-    origins: Mapping[str, Sequence[_Origin]]
+    origins: Mapping[str, Sequence[ValueSource]]
     places: Mapping[str, Place]
     units: frozenset[str]
     walk: AnswerWalk
@@ -256,10 +256,10 @@ class _Emit:
     styles: bool
     citations: dict[int, list[str]] = field(default_factory=dict)
     holders: "list[tuple[_Object, str, str]]" = field(default_factory=list)
-    objects: "list[tuple[_Object, str, list[str | _ItemSegment]]]" = field(
+    objects: "list[tuple[_Object, str, list[str | ItemSegment]]]" = field(
         default_factory=list
     )
-    partials: list[tuple[str, _Partial]] = field(default_factory=list)
+    partials: list[tuple[str, PartialCharacter]] = field(default_factory=list)
     support: list[CoverageSupport] = field(default_factory=list)
     strings: list[DomainString] = field(default_factory=list)
 
@@ -359,9 +359,9 @@ class _Plain:
     citations: tuple[str, ...]
     value: JsonValue
     window: str
-    matched: tuple[_Origin, ...] = ()
-    origins: tuple[_Origin, ...] = ()
-    portions: _Portions = ()
+    matched: tuple[ValueSource, ...] = ()
+    origins: tuple[ValueSource, ...] = ()
+    portions: Portions = ()
 
 
 @dataclass(frozen=True)
@@ -400,9 +400,9 @@ class _String:
     text: str | None
     whole: Text | None
     window: str
-    matched: tuple[_Origin, ...] = ()
-    origins: tuple[_Origin, ...] = ()
-    portions: _Portions = ()
+    matched: tuple[ValueSource, ...] = ()
+    origins: tuple[ValueSource, ...] = ()
+    portions: Portions = ()
 
 
 def _array_citations(value: _Array, *, emit: _Emit) -> list[str]:
@@ -768,7 +768,7 @@ def _earliest(positions: Iterable[tuple[int, ...] | None]) -> tuple[int, ...] | 
 
 
 def _emit(
-    emit: _Emit, value: _Value, *, at: str, key_path: list[str | _ItemSegment]
+    emit: _Emit, value: _Value, *, at: str, key_path: list[str | ItemSegment]
 ) -> JsonValue:
     """Write a merged value out as JSON, and record its objects and strings.
 
@@ -813,7 +813,7 @@ def _emit(
     for part in final_support(
         origins, places=emit.places, portions=value.portions, value=scalar
     ):
-        if isinstance(part, _Partial):
+        if isinstance(part, PartialCharacter):
             emit.partials.append((at, part))
         else:
             emit.support.append(part.model_copy(update={"pointer": at}))
@@ -1200,7 +1200,7 @@ def _link_gap(
         # A missing picture has no node or window of its own. The table's
         # mapping cannot place it, even when its ID names a different unit.
         missing = tuple(
-            _Destination(
+            Destination(
                 page_index=page,
                 path=None,
                 reason="The cell names a missing picture.",
@@ -1349,6 +1349,8 @@ def _merge_objects(kept: _Object, given: _Object) -> None:
         if name not in kept.properties:
             kept.properties[name] = value
             continue
+        # Matching keys can differ in spacing. Comparing them again would list a
+        # conflict.
         if kept.key is not None and name in kept.key:
             kept.properties[name] = _with_support(
                 given=value, kept=kept.properties[name]
@@ -1402,7 +1404,7 @@ def _null(value: _Value) -> bool:
     )
 
 
-def _numbered(segments: Sequence[dict[str, JsonValue]]) -> list[_ItemSegment]:
+def _numbered(segments: Sequence[dict[str, JsonValue]]) -> list[ItemSegment]:
     """Distinguish repeated bases without overwriting user fields or sibling IDs.
 
     Parameters
@@ -1412,7 +1414,7 @@ def _numbered(segments: Sequence[dict[str, JsonValue]]) -> list[_ItemSegment]:
 
     Returns
     -------
-    list[_ItemSegment]
+    list[ItemSegment]
         One segment per item. Use a pair for the entire group if any
         occurrence cannot safely use ``$n``.
 
@@ -1428,7 +1430,7 @@ def _numbered(segments: Sequence[dict[str, JsonValue]]) -> list[_ItemSegment]:
     for index, base in enumerate(segments):
         groups.setdefault(canonical_json(base), []).append(index)
 
-    numbered: list[_ItemSegment] = list(segments)
+    numbered: list[ItemSegment] = list(segments)
     for positions in groups.values():
         if len(positions) == 1:
             continue
@@ -1910,11 +1912,9 @@ def _supplied(value: _Value) -> bool:
     -------
     bool
         True for a supplied value, including an explicit null or empty array,
-        unless a copy or quote failed or the fill added a value inside it.
+        unless a copy or quote failed.
     """
 
-    if value.window == _NO_WINDOW:
-        return False
     if isinstance(value, _String):
         return value.text is not None
     if isinstance(value, _Object):
@@ -2075,7 +2075,7 @@ def coverage_sections(
     """List gaps in source order, including every unsupported cell and link."""
 
     window_of = {unit: window.id for window in windows for unit in window.units}
-    routes = {route.unit: route.for_coverage() for route in placements}
+    routes = {route.unit: route for route in placements}
     unresolved = _unresolved_gaps(document=document, places=places, routes=routes)
     credited: dict[str, list[CoverageSupport]] = {}
     for item in support:
@@ -2170,7 +2170,7 @@ def merge_answers(
             continue
         context = _Context(
             cite=answer.cite,
-            origins=answer.given.with_inferred(answer.walk),
+            origins=answer.given.with_inferred(answer.walk.verbatim_places()),
             places=answer.places,
             support=answer.support,
             units=frozenset(answer.window.units),

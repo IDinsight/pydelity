@@ -67,7 +67,7 @@ from pydantic import BaseModel
 # Package Library
 from pydelity.assembling.chains import ChainContext, OutlineContext, WindowContext
 from pydelity.assembling.schemas import PlainSent, Text, Unit, UnitCell, UnitField
-from pydelity.costs.schemas import _BatchTarget
+from pydelity.costs.schemas import BatchTarget
 from pydelity.extracting.rendering import GRID, points_box_to_grid
 from pydelity.extracting.schemas import PageFile
 from pydelity.review import CheckFailure
@@ -101,7 +101,7 @@ if TYPE_CHECKING:
     from pydelity.proposing.schemas import MappingAnswerFile, ProposalAnswerFile
     from pydelity.translating.schemas import TranslationAnswerFile
 
-type _SavedAnswer = (
+type SavedAnswerFile = (
     ChainAnswerFile
     | ChainWindow
     | DecisionAnswerFile
@@ -691,7 +691,7 @@ def _page_text(context: ChainContext, *, page: PageFile) -> str:
     items = [item for item in page.items if item.id in context.chain.items]
     limits = []
     for item in items:
-        path = context.chain._paths.get(item.id)
+        path = context.chain.paths.get(item.id)
         if path is None:
             continue
         boxes = [box.container for _, box in path.boxes]
@@ -870,10 +870,10 @@ class PlainBatch:
     total: int
 
     @property
-    def _target(self) -> _BatchTarget:
+    def target(self) -> BatchTarget:
         """Bind dispatch and completion to this ordered set of text keys."""
 
-        return _BatchTarget(
+        return BatchTarget(
             number=self.number, texts_sha256=prompt_hash(self.texts), total=self.total
         )
 
@@ -1366,7 +1366,7 @@ def simplifier_instructions(
     return with_user_instructions(system_message, instructions, subject=subject)
 
 
-def submitted_text(saved: _SavedAnswer) -> str:
+def submitted_text(saved: SavedAnswerFile) -> str:
     """Write the text that shows a verifier a saved answer and its recorded failures.
 
     Parameters

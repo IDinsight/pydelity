@@ -13,7 +13,7 @@ from pydelity.extracting.schemas import (
     Reading,
     ReadingPiece,
 )
-from pydelity.review import _Reason
+from pydelity.review import Reason
 from pydelity.styles import StyledText, runs_from_pieces
 
 
@@ -36,7 +36,7 @@ def _check_overlap(
     *,
     index: int,
     pieces: list[ReadingPiece],
-    problems: dict[int, _Reason],
+    problems: dict[int, Reason],
     used: dict[tuple[int, int, int], int],
 ) -> None:
     """Reject reused characters within or between readings."""
@@ -45,74 +45,11 @@ def _check_overlap(
         for position in range(piece.start, piece.end):
             key = (piece.row, piece.cell, position)
             if key in used:
-                problems[index] = problems[used[key]] = _Reason(
+                problems[index] = problems[used[key]] = Reason(
                     condition="overlap", message="reuses a character range"
                 )
             else:
                 used[key] = index
-
-
-def _grid_problems(
-    rows: Sequence[Sequence[_GridCell]], *, header_rows: int, joined: bool = False
-) -> tuple[int, list[_Reason]]:
-    """Check the final rows together, including spans across copied rows."""
-
-    if not rows:
-        return 0, [_Reason(condition="no_rows", message="has no rows")]
-    if not any(rows):
-        return 0, [_Reason(condition="no_cells", message="has no cells")]
-    widths, problems, _ = _place_cells(joined=joined, rows=rows)
-    # The parts of a joined table can use different column layouts. Each
-    # row must still be occupied all the way through its last span.
-    if joined and 0 in widths:
-        problems.append(
-            _Reason(condition="empty_row", message="has a row with no cells or spans")
-        )
-    if not joined and len(set(widths)) > 1:
-        problems.append(
-            _Reason(
-                condition="row_widths",
-                message=f"has rows covering different numbers of columns, {widths}",
-            )
-        )
-    if not 0 <= header_rows <= len(rows):
-        problems.append(
-            _Reason(
-                condition="header_count",
-                message=f"has header_rows {header_rows}, outside 0 to {len(rows)}",
-            )
-        )
-    return max(widths), problems
-
-
-def _grids_checked(page: PageFile) -> bool:
-    """Require each grid failure on a retained original to have been reported."""
-
-    problems = Counter(
-        problem.message
-        for item in page.items
-        if item.table is not None
-        for problem in _grid_problems(
-            header_rows=item.table.header_rows, rows=item.table.rows
-        )[1]
-    )
-    if not problems:
-        return True
-    if page.verification is not None and page.verification.correction_applied:
-        return False
-
-    # The saved items have IDs in place of the original refs. Count each
-    # problem separately, including duplicates on different tables.
-    reported = Counter(
-        failure.message.removeprefix(
-            f"content: item {failure.details.get('item_ref')!r} has a table that "
-        )
-        for check in page.checks
-        if check.name == "content" and not check.passed
-        for failure in check.failures
-        if failure.strict
-    )
-    return problems <= reported
 
 
 def _next_column(*, above: deque[_Span], column: int) -> int:
@@ -150,12 +87,117 @@ def _piece(piece: AnswerReadingPiece, *, table: AnswerTable) -> ReadingPiece | N
     )
 
 
-def _place_cells(
+def _problem(pieces: list[ReadingPiece]) -> Reason | None:
+    """Check the sequence independently of the other readings."""
+
+    if len({(p.row, p.cell) for p in pieces}) < 2:  # noqa: PLR2004
+        return Reason(
+            condition="single_cell",
+            message="must cross at least two distinct listed cells",
+        )
+    if pieces[0].separator or any(p.separator not in ("", " ", "\n") for p in pieces):
+        return Reason(
+            condition="separator",
+            message="requires an empty first separator, then empty, space or newline",
+        )
+    return None
+
+
+def grid_problems(
+    rows: Sequence[Sequence[_GridCell]], *, header_rows: int, joined: bool = False
+) -> tuple[int, list[Reason]]:
+    """Find what is wrong with a table's rows and spans.
+
+    Parameters
+    ----------
+    rows
+        The table's rows.
+    header_rows
+        How many rows are headers.
+    joined
+        Whether the rows come from several pages, which can use different columns.
+
+    Returns
+    -------
+    tuple[int, list[Reason]]
+        The number of columns and the problems found.
+    """
+
+    if not rows:
+        return 0, [Reason(condition="no_rows", message="has no rows")]
+    if not any(rows):
+        return 0, [Reason(condition="no_cells", message="has no cells")]
+    widths, problems, _ = place_cells(joined=joined, rows=rows)
+    # The parts of a joined table can use different column layouts. Each
+    # row must still be occupied all the way through its last span.
+    if joined and 0 in widths:
+        problems.append(
+            Reason(condition="empty_row", message="has a row with no cells or spans")
+        )
+    if not joined and len(set(widths)) > 1:
+        problems.append(
+            Reason(
+                condition="row_widths",
+                message=f"has rows covering different numbers of columns, {widths}",
+            )
+        )
+    if not 0 <= header_rows <= len(rows):
+        problems.append(
+            Reason(
+                condition="header_count",
+                message=f"has header_rows {header_rows}, outside 0 to {len(rows)}",
+            )
+        )
+    return max(widths), problems
+
+
+def grids_checked(page: PageFile) -> bool:
+    """Tell whether a page file lists every problem its tables have.
+
+    Parameters
+    ----------
+    page
+        The saved page.
+
+    Returns
+    -------
+    bool
+        Whether each problem is among the file's saved failures.
+    """
+
+    problems = Counter(
+        problem.message
+        for item in page.items
+        if item.table is not None
+        for problem in grid_problems(
+            header_rows=item.table.header_rows, rows=item.table.rows
+        )[1]
+    )
+    if not problems:
+        return True
+    if page.verification is not None and page.verification.correction_applied:
+        return False
+
+    # The saved items have IDs in place of the original refs. Count each
+    # problem separately, including duplicates on different tables.
+    reported = Counter(
+        failure.message.removeprefix(
+            f"content: item {failure.details.get('item_ref')!r} has a table that "
+        )
+        for check in page.checks
+        if check.name == "content" and not check.passed
+        for failure in check.failures
+        if failure.strict
+    )
+    return problems <= reported
+
+
+def place_cells(
     rows: Sequence[Sequence[_GridCell]],
     *,
     joined: bool,
     boundaries: Collection[int] = (),
-) -> tuple[list[int], list[_Reason], dict[int, list[tuple[int, int]]]]:
+) -> tuple[list[int], list[Reason], dict[int, list[tuple[int, int]]]]:
     """Lay a table's cells on a grid, as HTML does, and measure each row.
 
     Each listed cell starts at the first free column. Track spans as intervals
@@ -172,12 +214,12 @@ def _place_cells(
 
     Returns
     -------
-    tuple[list[int], list[_Reason], dict[int, list[tuple[int, int]]]]
+    tuple[list[int], list[Reason], dict[int, list[tuple[int, int]]]]
         Row widths, any grid problems and the half-open column intervals of
         listed cells in each requested row, in source order.
     """
 
-    problems: list[_Reason] = []
+    problems: list[Reason] = []
     columns: dict[int, list[tuple[int, int]]] = {index: [] for index in boundaries}
     spans: list[_Span] = []
     widths: list[int] = []
@@ -188,7 +230,7 @@ def _place_cells(
         for cell_index, cell in enumerate(row):
             if cell.row_span < 1 or cell.col_span < 1:
                 problems.append(
-                    _Reason(
+                    Reason(
                         condition=f"invalid_span:{row_index}:{cell_index}",
                         message=f"has a span below 1 in row {row_index + 1}",
                     )
@@ -197,7 +239,7 @@ def _place_cells(
             bottom = row_index + cell.row_span
             if bottom > len(rows):
                 problems.append(
-                    _Reason(
+                    Reason(
                         condition=f"past_end:{row_index}:{cell_index}",
                         message=f"has a cell in row {row_index + 1} that spans past "
                         "the last row",
@@ -207,7 +249,7 @@ def _place_cells(
             stop = column + cell.col_span
             if above and above[0].start < stop:
                 problems.append(
-                    _Reason(
+                    Reason(
                         condition=f"overlap:{row_index}:{cell_index}",
                         message=f"has a cell in row {row_index + 1} that overlaps "
                         "another",
@@ -228,7 +270,7 @@ def _place_cells(
                     else "Include a cell with null text"
                 )
                 problems.append(
-                    _Reason(
+                    Reason(
                         condition=f"gap:{row_index}:{column}",
                         message=f"leaves column {column + 1} in row {row_index + 1} "
                         "uncovered. "
@@ -240,33 +282,35 @@ def _place_cells(
     return widths, problems, columns
 
 
-def _problem(pieces: list[ReadingPiece]) -> _Reason | None:
-    """Check the sequence independently of the other readings."""
+def resolve_readings(table: AnswerTable) -> tuple[list[Reading], list[str]]:
+    """Give complete readings and the explanations for rejected readings."""
 
-    if len({(p.row, p.cell) for p in pieces}) < 2:  # noqa: PLR2004
-        return _Reason(
-            condition="single_cell",
-            message="must cross at least two distinct listed cells",
-        )
-    if pieces[0].separator or any(p.separator not in ("", " ", "\n") for p in pieces):
-        return _Reason(
-            condition="separator",
-            message="requires an empty first separator, then empty, space or newline",
-        )
-    return None
+    readings, problems = resolved_readings(table)
+    return readings, [problem.message for problem in problems]
 
 
-def _resolved_readings(table: AnswerTable) -> tuple[list[Reading], list[_Reason]]:
-    """Keep only complete readings, excluding both sides of any overlap."""
+def resolved_readings(table: AnswerTable) -> tuple[list[Reading], list[Reason]]:
+    """Keep only complete readings, excluding both sides of any overlap.
+
+    Parameters
+    ----------
+    table
+        The table, with the readings that cross its cells.
+
+    Returns
+    -------
+    tuple[list[Reading], list[Reason]]
+        The readings to keep, and what is wrong with each of the others.
+    """
 
     readings: list[Reading] = []
-    problems: dict[int, _Reason] = {}
+    problems: dict[int, Reason] = {}
     used: dict[tuple[int, int, int], int] = {}
     for index, reading in enumerate(table.readings):
         pieces = [p for part in reading.pieces if (p := _piece(part, table=table))]
         readings.append(Reading(pieces=pieces))
         if len(pieces) != len(reading.pieces):
-            problems[index] = _Reason(
+            problems[index] = Reason(
                 condition="unmatched_piece",
                 message="must cite exact nonempty occurrences in listed cells",
             )
@@ -277,17 +321,10 @@ def _resolved_readings(table: AnswerTable) -> tuple[list[Reading], list[_Reason]
     return (
         [r for i, r in enumerate(readings) if i not in problems],
         [
-            _Reason(
+            Reason(
                 condition=f"reading:{i}:{problem.condition}",
                 message=f"has readings[{i}] that {problem}",
             )
             for i, problem in sorted(problems.items())
         ],
     )
-
-
-def resolve_readings(table: AnswerTable) -> tuple[list[Reading], list[str]]:
-    """Give complete readings and the explanations for rejected readings."""
-
-    readings, problems = _resolved_readings(table)
-    return readings, [problem.message for problem in problems]

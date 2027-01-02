@@ -47,9 +47,13 @@ from pydelity.surveying.schemas import (
     TextFacts,
     TextQuality,
 )
-from pydelity.utils.pdf import TEXT_FLAGS, _quiet_pdf_messages
+from pydelity.utils.pdf import TEXT_FLAGS, quiet_pdf_messages
 from pydelity.utils.text import normalize_line
-from pydelity.utils.visibility import _TEXT_FIELDS, PageMeasurements
+from pydelity.utils.visibility import (
+    HIDDEN_DISPLAYS,
+    TEXT_FIELDS,
+    PageMeasurements,
+)
 
 # Items of a PDF array as PyMuPDF prints it: references, inline dictionaries and
 # integers (marked-content IDs).
@@ -216,7 +220,7 @@ def _aggregate_lines(
                 types=(
                     pymupdf.PDF_WIDGET_TYPE_CHECKBOX,
                     pymupdf.PDF_WIDGET_TYPE_RADIOBUTTON,
-                    *_TEXT_FIELDS,
+                    *TEXT_FIELDS,
                 )
             )
         ]
@@ -666,7 +670,7 @@ def _form_field(
 
     box = pymupdf.Rect(widget.rect) * page.rotation_matrix
     hidden = (
-        widget.field_display in {1, 3}
+        widget.field_display in HIDDEN_DISPLAYS
         or box.is_empty
         or not page.rect.contains(box)
         or widget.field_flags & pymupdf.PDF_TX_FIELD_IS_PASSWORD
@@ -1652,7 +1656,7 @@ def line_boxes(
     return [(line.text, line.rect) for line in _lines(page, blocks=blocks)]
 
 
-@_quiet_pdf_messages
+@quiet_pdf_messages
 def probe_pdf(
     path: Path | pymupdf.Document, *, kept: PageMeasurements | None = None
 ) -> Facts:

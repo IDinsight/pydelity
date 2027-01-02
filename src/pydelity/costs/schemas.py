@@ -26,8 +26,147 @@ type Money = Annotated[
 ]
 
 
+class _Record(BaseModel):
+    """Base for the cost records."""
+
+    model_config = ConfigDict(use_attribute_docstrings=True)
+
+
+class AccountingSummary(_Record):
+    """Confirmed responses and separate evidence of possible or missing charges."""
+
+    cost_usd: Money
+    """Known subtotal of the confirmed responses, including zero charges."""
+
+    history_incomplete: bool
+    """Whether some response history is missing or cannot be verified."""
+
+    missing_cost_usd: Money
+    """Previously recorded charges for missing responses, excluded from the subtotal."""
+
+    missing_responses: int
+    """How many missing responses can be established from surviving records."""
+
+    missing_unpriced_requests: int
+    """Missing responses previously recorded without a known price."""
+
+    requests: int
+    """Complete, distinct responses in the ledger."""
+
+    unpriced_requests: int
+    """Confirmed responses without a known price."""
+
+    unresolved_attempts: int
+    """Possible charges with neither a confirmed response nor a definitive rejection."""
+
+    def _incomplete(self) -> bool:
+        """Return whether confirmed responses can leave out charges."""
+
+        return self.history_incomplete or self.unresolved_attempts > 0
+
+    def _uncertain(self) -> bool:
+        """Return whether a spending limit requires a decision for new work."""
+
+        return self._incomplete() or self.unpriced_requests > 0
+
+
+class RunAccounting(AccountingSummary):
+    """Attribute one run's responses and outstanding evidence to its steps."""
+
+    by_step: dict[str, AccountingSummary]
+    """Amounts and counts for each identifiable step."""
+
+
+class Accounting(RunAccounting):
+    """Output folder accounting, including earlier runs and standalone requests."""
+
+    by_run: dict[str, RunAccounting]
+    """Amounts and counts by run ID, with step details within each run."""
+
+
+@dataclass(frozen=True)
+class JobTarget:
+    """What a request is about. The base class stands for the whole document.
+
+    Compare targets by value. The properties write the text that people, saved
+    files and fingerprints see, and nothing reads that text back.
+    """
+
+    @property
+    def label(self) -> str | None:
+        """The words for logs and errors, which name the page separately."""
+
+        return self.recorded
+
+    @property
+    def name(self) -> str | None:
+        """The text in request fingerprints and saved proof."""
+
+        return None
+
+    @property
+    def page_index(self) -> int | None:
+        """The page, or the first of several, that the request is recorded with."""
+
+        return None
+
+    @property
+    def recorded(self) -> str | None:
+        """The text in ``cost.jsonl``."""
+
+        return self.name
+
+
+@dataclass(frozen=True)
+class BatchTarget(JobTarget):
+    """A numbered batch of texts.
+
+    Concurrent batches can share a number, so the hash of the texts tells them
+    apart.
+    """
+
+    number: int
+    texts_sha256: str
+    total: int
+
+    @property
+    def name(self) -> str:
+        """Include the texts, which the number alone does not identify."""
+
+        return f"batch {self.number} of {self.total} {self.texts_sha256}"
+
+    @property
+    def recorded(self) -> str:
+        """Keep the hash out of the ledger."""
+
+        return f"batch {self.number}"
+
+
+@dataclass(frozen=True)
+class ChainTarget(JobTarget):
+    """A chain of pages, or a window of them when ``last`` is set."""
+
+    first: int
+    unit: str
+    last: int | None = None
+
+    @property
+    def name(self) -> str:
+        """Add the page indexes of a window to the unit's ID."""
+
+        if self.last is None:
+            return self.unit
+        return f"{self.unit}, page indexes {self.first} to {self.last}"
+
+    @property
+    def page_index(self) -> int:
+        """Record the request with its first page."""
+
+        return self.first
+
+
 @unique
-class _Growth(Enum):
+class Growth(Enum):
     """Why a step can need more requests, with the sentence its estimate shows.
 
     Compare the members. The sentences are only for display.
@@ -75,88 +214,16 @@ class _Growth(Enum):
 
 
 @dataclass(frozen=True)
-class _JobTarget:
-    """What a request is about. The base class stands for the whole document.
+class Job:
+    """One producer's or reviewer's work, identified across the whole run."""
 
-    Compare targets by value. The properties write the text that people, saved
-    files and fingerprints see, and nothing reads that text back.
-    """
-
-    @property
-    def label(self) -> str | None:
-        """The words for logs and errors, which name the page separately."""
-
-        return self.recorded
-
-    @property
-    def name(self) -> str | None:
-        """The text in request fingerprints and saved proof."""
-
-        return None
-
-    @property
-    def page_index(self) -> int | None:
-        """The page, or the first of several, that the request is recorded with."""
-
-        return None
-
-    @property
-    def recorded(self) -> str | None:
-        """The text in ``cost.jsonl``."""
-
-        return self.name
+    agent: str
+    step: str
+    target: JobTarget = JobTarget()
 
 
 @dataclass(frozen=True)
-class _BatchTarget(_JobTarget):
-    """A numbered batch of texts.
-
-    Concurrent batches can share a number, so the hash of the texts tells them
-    apart.
-    """
-
-    number: int
-    texts_sha256: str
-    total: int
-
-    @property
-    def name(self) -> str:
-        """Include the texts, which the number alone does not identify."""
-
-        return f"batch {self.number} of {self.total} {self.texts_sha256}"
-
-    @property
-    def recorded(self) -> str:
-        """Keep the hash out of the ledger."""
-
-        return f"batch {self.number}"
-
-
-@dataclass(frozen=True)
-class _ChainTarget(_JobTarget):
-    """A chain of pages, or a window of them when ``last`` is set."""
-
-    first: int
-    unit: str
-    last: int | None = None
-
-    @property
-    def name(self) -> str:
-        """Add the page indexes of a window to the unit's ID."""
-
-        if self.last is None:
-            return self.unit
-        return f"{self.unit}, page indexes {self.first} to {self.last}"
-
-    @property
-    def page_index(self) -> int:
-        """Record the request with its first page."""
-
-        return self.first
-
-
-@dataclass(frozen=True)
-class _PageTarget(_JobTarget):
+class PageTarget(JobTarget):
     """One page, or the break after it."""
 
     index: int
@@ -169,7 +236,7 @@ class _PageTarget(_JobTarget):
 
 
 @dataclass(frozen=True)
-class _ProjectionTarget(_JobTarget):
+class ProjectionTarget(JobTarget):
     """One projection window, by its ID."""
 
     window: str
@@ -188,7 +255,7 @@ class _ProjectionTarget(_JobTarget):
 
 
 @dataclass(frozen=True)
-class _RangeTarget(_JobTarget):
+class RangeTarget(JobTarget):
     """The first and last page index of a survey request in page ranges."""
 
     first: int
@@ -198,86 +265,19 @@ class _RangeTarget(_JobTarget):
     def name(self) -> str:
         """Use the words of the PDF cut from these pages."""
 
-        return PdfRange._label(first=self.first, last=self.last)
-
-
-@dataclass(frozen=True)
-class _Job:
-    """One producer's or reviewer's work, identified across the whole run."""
-
-    agent: str
-    step: str
-    target: _JobTarget = _JobTarget()
-
-
-class _Record(BaseModel):
-    """Base for the cost records."""
-
-    model_config = ConfigDict(use_attribute_docstrings=True)
+        return PdfRange.range_label(first=self.first, last=self.last)
 
 
 @dataclass(frozen=True, kw_only=True)
-class _RequestCost:
+class RequestCost:
     """A first attempt, possibly forecast before its target is known."""
 
     # A revised estimate can change targets without changing the disclosed
     # amounts or conditions. Admission always uses the job itself as the key.
     expected_usd: Decimal | None
-    growth: _Growth | None = None
-    job: _Job | None = field(compare=False)
+    growth: Growth | None = None
+    job: Job | None = field(compare=False)
     deferred: bool = field(compare=False, default=False)
-
-
-class AccountingSummary(_Record):
-    """Confirmed responses and separate evidence of possible or missing charges."""
-
-    cost_usd: Money
-    """Known subtotal of the confirmed responses, including zero charges."""
-
-    history_incomplete: bool
-    """Whether some response history is missing or cannot be verified."""
-
-    missing_cost_usd: Money
-    """Previously recorded charges for missing responses, excluded from the subtotal."""
-
-    missing_responses: int
-    """How many missing responses can be established from surviving records."""
-
-    missing_unpriced_requests: int
-    """Missing responses previously recorded without a known price."""
-
-    requests: int
-    """Complete, distinct responses in the ledger."""
-
-    unpriced_requests: int
-    """Confirmed responses without a known price."""
-
-    unresolved_attempts: int
-    """Possible charges with neither a confirmed response nor a definitive rejection."""
-
-    def _incomplete(self) -> bool:
-        """Return whether confirmed responses can leave out charges."""
-
-        return self.history_incomplete or self.unresolved_attempts > 0
-
-    def _uncertain(self) -> bool:
-        """Return whether a spending limit requires a decision for new work."""
-
-        return self._incomplete() or self.unpriced_requests > 0
-
-
-class _RunAccounting(AccountingSummary):
-    """Attribute one run's responses and outstanding evidence to its steps."""
-
-    by_step: dict[str, AccountingSummary]
-    """Amounts and counts for each identifiable step."""
-
-
-class Accounting(_RunAccounting):
-    """Output folder accounting, including earlier runs and standalone requests."""
-
-    by_run: dict[str, _RunAccounting]
-    """Amounts and counts by run ID, with step details within each run."""
 
 
 class StepEstimate(_Record):
@@ -285,8 +285,8 @@ class StepEstimate(_Record):
 
     # A run plans its requests from the reasons and the priced jobs. Public
     # estimates and the confirmation callback receive only the summary.
-    _growth: tuple[_Growth, ...] = PrivateAttr(default=())
-    _work: tuple[_RequestCost, ...] = PrivateAttr(default=())
+    _growth: tuple[Growth, ...] = PrivateAttr(default=())
+    _work: tuple[RequestCost, ...] = PrivateAttr(default=())
 
     breaks: int | None
     """How many page breaks the step would judge, for page-break verification;
@@ -323,7 +323,7 @@ class StepEstimate(_Record):
     verifier: bool
     """Whether the verifier is enabled for planned or conditional work."""
 
-    def _conditional(self, growth: Sequence[_Growth], *, verify: bool) -> Self:
+    def _conditional(self, growth: Sequence[Growth], *, verify: bool) -> Self:
         """Keep the current count and price when later decisions can add work."""
 
         if not growth:

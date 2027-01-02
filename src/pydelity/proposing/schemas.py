@@ -34,11 +34,11 @@ from pydelity.assembling.schemas import (
     AnswerVerdict,
     PdfAnswerVerification,
     SchemaCheckResult,
-    _document_outcomes,
+    document_outcomes,
 )
 from pydelity.providers.profiles import Effort
 from pydelity.review import ReviewIssue
-from pydelity.utils.fingerprints import _Origin, _Outcome
+from pydelity.utils.fingerprints import FileOrigin, RecordedOutcome
 
 
 class _Output(BaseModel):
@@ -240,10 +240,10 @@ class MappingAnswerFile(_Output):
             return self.answer
         return verification.verdict.corrected or self.answer
 
-    def _outcomes(self, origin: _Origin) -> list[_Outcome]:
+    def _outcomes(self, origin: FileOrigin) -> list[RecordedOutcome]:
         """List the mapper's answer and then its review."""
 
-        return _document_outcomes(self, agent="mapper", origin=origin, step="schema")
+        return document_outcomes(self, agent="mapper", origin=origin, step="schema")
 
 
 class ProposalAnswerFile(_Output):
@@ -290,10 +290,10 @@ class ProposalAnswerFile(_Output):
             return self.answer
         return verification.verdict.corrected or self.answer
 
-    def _outcomes(self, origin: _Origin) -> list[_Outcome]:
+    def _outcomes(self, origin: FileOrigin) -> list[RecordedOutcome]:
         """List the proposer's answer and then its review."""
 
-        return _document_outcomes(self, agent="proposer", origin=origin, step="schema")
+        return document_outcomes(self, agent="proposer", origin=origin, step="schema")
 
 
 class PartNote(_Output):

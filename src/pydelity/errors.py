@@ -24,24 +24,6 @@ type WarningCode = Literal[
 ]
 
 
-def _http_status(code: int) -> str:
-    """Describe an HTTP result from its code alone.
-
-    Parameters
-    ----------
-    code
-        The HTTP status from the provider.
-
-    Returns
-    -------
-    str
-        The status code with its standard reason phrase when one exists.
-    """
-
-    reason = responses.get(code)
-    return f"HTTP {code} ({reason})" if reason else f"HTTP {code}"
-
-
 class PydelityError(Exception):
     """Base class for every error pydelity raises deliberately."""
 
@@ -228,3 +210,21 @@ class TranslationError(PydelityError):
     The model refused, ran out of output tokens, or never gave an answer that matches
     the answer format. The message names the model's role and the batch.
     """
+
+
+def http_status(code: int) -> str:
+    """Describe an HTTP result from its code alone.
+
+    Parameters
+    ----------
+    code
+        The HTTP status from the provider.
+
+    Returns
+    -------
+    str
+        The status code with its standard reason phrase when one exists.
+    """
+
+    reason = responses.get(code)
+    return f"HTTP {code} ({reason})" if reason else f"HTTP {code}"

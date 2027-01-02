@@ -23,16 +23,16 @@ from pydantic_ai.messages import CachePoint, UserContent
 
 # Package Library
 from pydelity.config.schemas import PageBreaksConfig
-from pydelity.costs.schemas import _PageTarget
+from pydelity.costs.schemas import PageTarget
 from pydelity.errors import PageBreakError
 from pydelity.extracting.rendering import UprightImage
 from pydelity.extracting.schemas import PageFile
-from pydelity.providers.factory import _run_model
-from pydelity.providers.ledger_model import LedgerModel, _page_prompt, _Picture
-from pydelity.providers.profiles import ModelChoice, _AnswerFormat, parse_model
+from pydelity.providers.factory import run_model
+from pydelity.providers.ledger_model import LedgerModel, Picture, page_prompt
+from pydelity.providers.profiles import AnswerFormat, ModelChoice, parse_model
 from pydelity.review import BreakCheckName, CheckFailure
 from pydelity.utils.check_retries import RetryRule
-from pydelity.utils.fingerprints import _ImagePart, _RequestInputs
+from pydelity.utils.fingerprints import PromptImage, RequestInputs
 from pydelity.verifying.agents import create_break_agent
 from pydelity.verifying.prompts import BreakPrompts, judge_break
 from pydelity.verifying.schemas import BreakContext, BreakInputs, BreakVerdict
@@ -40,48 +40,6 @@ from pydelity.verifying.schemas import BreakContext, BreakInputs, BreakVerdict
 # The name of each of page-break verification's agents, in the ledger and in errors.
 JUDGE = "judge"
 VERIFIER = "verifier"
-
-
-def _break_prompt(
-    *,
-    agent: str,
-    images: tuple[_ImagePart, _ImagePart],
-    inputs: BreakInputs,
-    prompts: BreakPrompts,
-    recover_obscured: bool,
-) -> str:
-    """Rebuild one independent request with the two proven visible views."""
-
-    choice = parse_model(inputs.model)
-    settings = inputs.settings
-    request = _RequestInputs(
-        agent=agent,
-        bounds=None,
-        check_retries=settings.check_retries,
-        model=inputs.model,
-        page_index=inputs.earlier.page_index,
-        pdf_sha256=inputs.pdf_sha256,
-        recover_obscured=recover_obscured,
-        step="page_breaks",
-        target=None,
-    )
-    return _page_prompt(
-        answer=_AnswerFormat(
-            check_retries=settings.check_retries,
-            instructions=prompts.system_message,
-            output_type=BreakVerdict,
-            strict=None,
-        ),
-        choice=choice,
-        content=_content(earlier=images[0], later=images[1], prompts=prompts),
-        inputs=request,
-        settings=choice._settings(
-            effort=settings.effort,
-            max_output_tokens=settings.max_output_tokens,
-            step=request.step,
-        ),
-        streamed=False,
-    )
 
 
 def _content[ImageT](
@@ -132,7 +90,7 @@ async def _run(
     number = request.earlier.page_index + 1
     where = f"Break after page {number} (pages {number} and {number + 1}), {agent_name}"
     try:
-        return await _run_model(agent=agent, content=content, streamed=False)
+        return await run_model(agent=agent, content=content, streamed=False)
     except ContentFilterError:
         raise PageBreakError(f"{where}: the model refused.")._for_display() from None
     except OutputTokenLimitExceeded:
@@ -257,9 +215,7 @@ async def ask_model(
         earlier=earlier,
         instructions=prompts.system_message,
         later=later,
-        model=model.model.for_agent(
-            agent=agent, target=_PageTarget(earlier.page_index)
-        ),
+        model=model.model.for_agent(agent=agent, target=PageTarget(earlier.page_index)),
         retry_rule=retry_rule,
     )
     result = await _run(
@@ -267,12 +223,12 @@ async def ask_model(
         agent_name=agent,
         content=[
             *_content(
-                earlier=_Picture(
+                earlier=Picture(
                     choice=model.choice,
                     image=request.earlier_image,
                     target=(earlier.page_index, earlier.rotation),
                 ),
-                later=_Picture(
+                later=Picture(
                     choice=model.choice,
                     image=request.later_image,
                     target=(later.page_index, later.rotation),
@@ -285,9 +241,71 @@ async def ask_model(
     )
     return BreakAnswer(
         attempts=result.usage.requests,
-        exhausted_strict=retry_rule._exhausted_strict(
+        exhausted_strict=retry_rule.exhausted_strict(
             check_retries=model.settings.check_retries, result=result
         ),
         failures=retry_rule.kept,
         verdict=result.output,
+    )
+
+
+def break_prompt(
+    *,
+    agent: str,
+    images: tuple[PromptImage, PromptImage],
+    inputs: BreakInputs,
+    prompts: BreakPrompts,
+    recover_obscured: bool,
+) -> str:
+    """Hash the request about a page break that would be sent today.
+
+    Parameters
+    ----------
+    agent
+        Which judgment or review the request is for.
+    images
+        The images of the earlier and the later page, as the saved record describes
+        them.
+    inputs
+        What the verdict depends on.
+    prompts
+        Today's prompts for the break.
+    recover_obscured
+        Whether the run recovers covered content.
+
+    Returns
+    -------
+    str
+        The hash that a saved record of the same request holds.
+    """
+
+    choice = parse_model(inputs.model)
+    settings = inputs.settings
+    request = RequestInputs(
+        agent=agent,
+        bounds=None,
+        check_retries=settings.check_retries,
+        model=inputs.model,
+        page_index=inputs.earlier.page_index,
+        pdf_sha256=inputs.pdf_sha256,
+        recover_obscured=recover_obscured,
+        step="page_breaks",
+        target=None,
+    )
+    return page_prompt(
+        answer=AnswerFormat(
+            check_retries=settings.check_retries,
+            instructions=prompts.system_message,
+            output_type=BreakVerdict,
+            strict=None,
+        ),
+        choice=choice,
+        content=_content(earlier=images[0], later=images[1], prompts=prompts),
+        inputs=request,
+        settings=choice.settings(
+            effort=settings.effort,
+            max_output_tokens=settings.max_output_tokens,
+            step=request.step,
+        ),
+        streamed=False,
     )

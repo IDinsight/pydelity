@@ -28,7 +28,7 @@ from pydelity.assembling.schemas import (
     ProjectionCheckResult,
     RejectedCorrection,
 )
-from pydelity.costs.schemas import _ProjectionTarget
+from pydelity.costs.schemas import ProjectionTarget
 from pydelity.projecting.agents import (
     PROJECTOR,
     VERIFIER,
@@ -36,7 +36,7 @@ from pydelity.projecting.agents import (
     create_verifier_agent,
     window_label,
 )
-from pydelity.projecting.decoding import _RejectedVerdict
+from pydelity.projecting.decoding import RejectedVerdict
 from pydelity.projecting.places import Place, Window, local_places
 from pydelity.projecting.schemas import (
     SentBackAnswer,
@@ -50,17 +50,17 @@ from pydelity.projecting.validators import (
     resolve_answer,
     run_projection_checks,
 )
-from pydelity.providers.factory import _decoder_proof
-from pydelity.providers.ledger_model import _plan_request, _Signature
-from pydelity.providers.profiles import _AnswerFormat, parse_model
+from pydelity.providers.factory import decoder_proof
+from pydelity.providers.ledger_model import RequestSignature, plan_request
+from pydelity.providers.profiles import AnswerFormat, parse_model
 from pydelity.review import CheckFailure, ProjectionCheckName
 from pydelity.utils.check_retries import RetryRule
-from pydelity.utils.fingerprints import _DecoderProof, _RequestInputs
+from pydelity.utils.fingerprints import DecoderProof, RequestInputs
 from pydelity.utils.prompts import PromptPair
 
 
 def _verification(
-    verdict: WindowVerifierVerdict | _RejectedVerdict,
+    verdict: WindowVerifierVerdict | RejectedVerdict,
     *,
     attempts: int,
     checks: Sequence[ProjectionCheckResult],
@@ -82,7 +82,7 @@ def _verification(
         The review, with the checks a correction that is not used still fails.
     """
 
-    if isinstance(verdict, _RejectedVerdict):
+    if isinstance(verdict, RejectedVerdict):
         return RejectedCorrection(
             attempts=attempts,
             correction_applied=False,
@@ -150,43 +150,6 @@ class WindowRequest:
         content.append(CachePoint())
         return content
 
-    def _signature(self, *, inputs: WindowInputs, review: str | None) -> _Signature:
-        """Recreate the actual streamed request without opening a provider client."""
-
-        choice = parse_model(inputs.model)
-        settings = inputs.settings
-        identity = _RequestInputs(
-            agent=PROJECTOR if review is None else VERIFIER,
-            bounds=None,
-            check_retries=settings.check_retries,
-            model=inputs.model,
-            page_index=None,
-            pdf_sha256=self.pdf_sha256,
-            recover_obscured=self.recover_obscured,
-            step="projection",
-            target=self.window.id,
-        )
-        return _plan_request(
-            answer=_AnswerFormat(
-                check_retries=settings.check_retries,
-                instructions=self.prompts.system_message
-                if review is None
-                else self.verifier_instructions,
-                output_type=WindowAnswer if review is None else WindowVerifierVerdict,
-                strict=False,
-            ),
-            choice=choice,
-            content=self._content(review),
-            inputs=identity,
-            pdf=None,
-            settings=choice._settings(
-                effort=settings.effort,
-                max_output_tokens=settings.max_output_tokens,
-                step=identity.step,
-            ),
-            streamed=True,
-        )
-
     def checks(self, value: JsonValue) -> dict[ProjectionCheckName, list[CheckFailure]]:
         """Run every check on an answer's value.
 
@@ -229,6 +192,45 @@ class WindowRequest:
             )
         return self._resolved[key]
 
+    def signature(
+        self, *, inputs: WindowInputs, review: str | None
+    ) -> RequestSignature:
+        """Recreate the actual streamed request without opening a provider client."""
+
+        choice = parse_model(inputs.model)
+        settings = inputs.settings
+        identity = RequestInputs(
+            agent=PROJECTOR if review is None else VERIFIER,
+            bounds=None,
+            check_retries=settings.check_retries,
+            model=inputs.model,
+            page_index=None,
+            pdf_sha256=self.pdf_sha256,
+            recover_obscured=self.recover_obscured,
+            step="projection",
+            target=self.window.id,
+        )
+        return plan_request(
+            answer=AnswerFormat(
+                check_retries=settings.check_retries,
+                instructions=self.prompts.system_message
+                if review is None
+                else self.verifier_instructions,
+                output_type=WindowAnswer if review is None else WindowVerifierVerdict,
+                strict=False,
+            ),
+            choice=choice,
+            content=self._content(review),
+            inputs=identity,
+            pdf=None,
+            settings=choice.settings(
+                effort=settings.effort,
+                max_output_tokens=settings.max_output_tokens,
+                step=identity.step,
+            ),
+            streamed=True,
+        )
+
 
 @dataclass(frozen=True, kw_only=True)
 class WindowResult(Accepted[WindowAnswer, ProjectionCheckName]):
@@ -242,7 +244,7 @@ class WindowResult(Accepted[WindowAnswer, ProjectionCheckName]):
         Each answer sent back for failing a check, in the order given.
     """
 
-    decoder: _DecoderProof | None
+    decoder: DecoderProof | None
     sent_back: list[SentBackAnswer]
 
 
@@ -260,7 +262,7 @@ class WindowReview:
         The review, with whether its correction is used.
     """
 
-    decoder: _DecoderProof | None
+    decoder: DecoderProof | None
     sent_back: list[SentBackAnswer]
     verification: AnswerVerification[WindowVerifierVerdict] | RejectedCorrection
 
@@ -300,7 +302,7 @@ async def ask_projector(request: WindowRequest, *, model: StepModel) -> WindowRe
         instructions=request.prompts.system_message,
         label=label,
         model=model.model.for_agent(
-            agent=PROJECTOR, target=_ProjectionTarget(request.window.id)
+            agent=PROJECTOR, target=ProjectionTarget(request.window.id)
         ),
         retry_rule=retry_rule,
         sent_back=sent_back,
@@ -314,8 +316,8 @@ async def ask_projector(request: WindowRequest, *, model: StepModel) -> WindowRe
     return WindowResult(
         answer=result.output,
         attempts=result.usage.requests,
-        decoder=_decoder_proof(agent=created, result=result),
-        exhausted_strict=retry_rule._exhausted_strict(
+        decoder=decoder_proof(agent=created, result=result),
+        exhausted_strict=retry_rule.exhausted_strict(
             check_retries=model.settings.check_retries, result=result
         ),
         failures=retry_rule.kept,
@@ -363,8 +365,8 @@ async def verify_window(
         instructions=request.verifier_instructions,
         label=label,
         model=model.model.for_agent(
-            agent=VERIFIER, target=_ProjectionTarget(request.window.id)
-        )._reviewing(answer),
+            agent=VERIFIER, target=ProjectionTarget(request.window.id)
+        ).reviewing(answer),
         retry_rule=retry_rule,
         sent_back=sent_back,
     )
@@ -376,10 +378,10 @@ async def verify_window(
     )
     verdict, attempts = result.output, result.usage.requests
     has_correction = (
-        isinstance(verdict, _RejectedVerdict) or verdict.corrected is not None
+        isinstance(verdict, RejectedVerdict) or verdict.corrected is not None
     )
     return WindowReview(
-        decoder=_decoder_proof(agent=created, result=result),
+        decoder=decoder_proof(agent=created, result=result),
         sent_back=sent_back,
         verification=_verification(
             verdict,

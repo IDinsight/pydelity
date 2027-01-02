@@ -43,7 +43,7 @@ from pydantic_ai.models.openai import OpenAIResponsesModel
 
 # Package Library
 from pydelity.config.schemas import Config
-from pydelity.errors import ProviderError, _http_status
+from pydelity.errors import ProviderError, http_status
 from pydelity.pipeline.current import OutputFolder
 from pydelity.providers.profiles import ModelChoice, PdfTransport
 from pydelity.providers.schemas import Upload, Uploads
@@ -52,10 +52,10 @@ from pydelity.utils.coroutines import warn
 from pydelity.utils.files import DamagedFileError
 from pydelity.utils.fingerprints import fingerprint
 from pydelity.utils.pdf import (
+    PdfEvidence,
     PdfInfo,
     PdfRange,
-    _pdf_evidence,
-    _PdfEvidence,
+    pdf_evidence,
 )
 
 if TYPE_CHECKING:
@@ -118,47 +118,6 @@ UPLOADS_FILE_NAME = "uploads.json"
 
 class _FileNotReadyError(Exception):
     """Google failed to process an uploaded PDF, or did not finish in time."""
-
-
-class _InlinePdf(BinaryContent):
-    """Carry the opened PDF's own bytes, with the identity they were read with."""
-
-    def __init__(self, *, data: bytes, pdf: PdfInfo) -> None:
-        """Attach the bytes that were hashed when the PDF was opened or cut."""
-
-        super().__init__(data=data, media_type=_PDF_MEDIA_TYPE)
-        self._pdf = pdf
-
-
-class _UploadedPdf(UploadedFile):
-    """Keep the upload receipt local while the provider sees its file reference."""
-
-    def __init__(self, upload: Upload) -> None:
-        """Associate this handle with the provider's original record."""
-
-        super().__init__(
-            file_id=upload.file_id,
-            media_type=_PDF_MEDIA_TYPE,
-            provider_name=upload.provider,
-        )
-        self._record = upload
-
-    def _expired(self) -> bool:
-        """Return whether the provider's recorded lifetime has ended."""
-
-        expires = self._record.expires_at
-        return expires is not None and expires <= datetime.now(UTC)
-
-    def _matches(self, *, evidence: _PdfEvidence, pdf: PdfInfo) -> bool:
-        """Check the file reference and its lifetime again on every attempt."""
-
-        return self.file_id == self._record.file_id and _valid_upload(
-            evidence=evidence,
-            now=datetime.now(UTC),
-            pdf=pdf,
-            provider=self.provider_name,
-            record=self._record,
-        )
 
 
 def _client(
@@ -328,7 +287,7 @@ def _provider_error(
     """
 
     provider_message, status_code, temporary = _error_facts(error)
-    status = "" if status_code is None else f" with {_http_status(status_code)}"
+    status = "" if status_code is None else f" with {http_status(status_code)}"
     pages = f"{pdf.page_count} page" + ("" if pdf.page_count == 1 else "s")
     sentences = [
         f"{choice.setting}: The upload of {pdf.name} ({pages}, {pdf.bytes:,} bytes) "
@@ -443,7 +402,7 @@ def _reusable_upload(
             details={"file": UPLOADS_FILE_NAME},
         )
     now = datetime.now(UTC)
-    evidence = _pdf_evidence(
+    evidence = pdf_evidence(
         bounds=None, pdf_sha256=pdf.sha256, source_sha256=pdf.sha256, transport="upload"
     )
     for record in records:
@@ -583,7 +542,7 @@ async def _upload_or_fall_back(  # noqa: PLR0913 - the step's model, the PDF and
     """
 
     is_range = isinstance(pdf, PdfRange)
-    evidence = _pdf_evidence(
+    evidence = pdf_evidence(
         bounds=(pdf.first, pdf.last) if is_range else None,
         pdf_sha256=pdf.pdf.sha256 if is_range else pdf.sha256,
         source_sha256=pdf.source.sha256 if is_range else pdf.sha256,
@@ -593,7 +552,7 @@ async def _upload_or_fall_back(  # noqa: PLR0913 - the step's model, the PDF and
         pdf = pdf.pdf
     else:
         await asyncio.to_thread(model.folder.plan_uploads)
-    await model._check_upload()
+    await model.check_upload()
     try:
         file_id, expires_at = await _upload(
             choice=choice,
@@ -620,7 +579,7 @@ async def _upload_or_fall_back(  # noqa: PLR0913 - the step's model, the PDF and
             details={"provider": choice.provider, "upload_error": failure._diagnostic},
         )
         return PdfAttachment(
-            content=_InlinePdf(data=data, pdf=pdf),
+            content=InlinePdf(data=data, pdf=pdf),
             transport="request",
             upload_error=failure._diagnostic,
         )
@@ -656,7 +615,7 @@ async def _upload_or_fall_back(  # noqa: PLR0913 - the step's model, the PDF and
 
 def _upload_sha256(
     *,
-    evidence: _PdfEvidence,
+    evidence: PdfEvidence,
     expires_at: datetime | None,
     file_id: str,
     provider: str,
@@ -747,7 +706,7 @@ async def _upload_to_google(
 
 def _valid_upload(
     *,
-    evidence: _PdfEvidence,
+    evidence: PdfEvidence,
     now: datetime,
     pdf: PdfInfo,
     provider: str,
@@ -773,6 +732,16 @@ def _valid_upload(
     )
 
 
+class InlinePdf(BinaryContent):
+    """Carry the opened PDF's own bytes, with the identity they were read with."""
+
+    def __init__(self, *, data: bytes, pdf: PdfInfo) -> None:
+        """Attach the bytes that were hashed when the PDF was opened or cut."""
+
+        super().__init__(data=data, media_type=_PDF_MEDIA_TYPE)
+        self.pdf = pdf
+
+
 @dataclass(frozen=True)
 class PdfAttachment:
     """How the PDF goes into a step's requests.
@@ -791,10 +760,10 @@ class PdfAttachment:
     transport: PdfTransport
     upload_error: str | None
 
-    def _expired(self) -> bool:
+    def expired(self) -> bool:
         """Check the lifetime when a pending review shares a survey upload."""
 
-        return isinstance(self.content, _UploadedPdf) and self.content._expired()
+        return isinstance(self.content, UploadedPdf) and self.content.expired()
 
     @classmethod
     def uploaded(cls, upload: Upload) -> "PdfAttachment":
@@ -811,7 +780,38 @@ class PdfAttachment:
             The attachment, referring to the uploaded file.
         """
 
-        return cls(content=_UploadedPdf(upload), transport="upload", upload_error=None)
+        return cls(content=UploadedPdf(upload), transport="upload", upload_error=None)
+
+
+class UploadedPdf(UploadedFile):
+    """Keep the upload receipt local while the provider sees its file reference."""
+
+    def __init__(self, upload: Upload) -> None:
+        """Associate this handle with the provider's original record."""
+
+        super().__init__(
+            file_id=upload.file_id,
+            media_type=_PDF_MEDIA_TYPE,
+            provider_name=upload.provider,
+        )
+        self._record = upload
+
+    def expired(self) -> bool:
+        """Return whether the provider's recorded lifetime has ended."""
+
+        expires = self._record.expires_at
+        return expires is not None and expires <= datetime.now(UTC)
+
+    def matches(self, *, evidence: PdfEvidence, pdf: PdfInfo) -> bool:
+        """Check the file reference and its lifetime again on every attempt."""
+
+        return self.file_id == self._record.file_id and _valid_upload(
+            evidence=evidence,
+            now=datetime.now(UTC),
+            pdf=pdf,
+            provider=self.provider_name,
+            record=self._record,
+        )
 
 
 async def attach_pdf(

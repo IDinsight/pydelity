@@ -23,7 +23,12 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 # Package Library
 from pydelity.errors import ConfigError, OutputError
 from pydelity.utils import coroutines, files
-from pydelity.utils.fingerprints import _Origin, _Producer, _Review, fingerprint
+from pydelity.utils.fingerprints import (
+    FileOrigin,
+    ProducerRecord,
+    ReviewRecord,
+    fingerprint,
+)
 
 _ANSWER_FILE = re.compile(flags=re.IGNORECASE, pattern=r"[a-z]+-[0-9a-f]{16}\.json")
 _ANSWER_FOLDERS = ("assembly", "projection", "schema", "translation")
@@ -62,7 +67,6 @@ _RESULT_FILES = (
 )
 _UPLOADS = "uploads.json"
 _SHARED = (*_LEDGERS, _UPLOADS)
-# A run withdraws these results before it starts. Each step shows its own again.
 
 type _Hash = Annotated[str, Field(pattern=r"^sha256:[a-f0-9]{64}$")]
 type _PdfHash = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
@@ -89,7 +93,7 @@ class Basis:
     key: str
     links: Mapping[str, str] = field(default_factory=dict)
     proposal_sha256: str | None = None
-    requests: Sequence[_Producer | _Review] | None = None
+    requests: Sequence[ProducerRecord | ReviewRecord] | None = None
     translation: Mapping[str, str] | None = None
 
 
@@ -120,7 +124,7 @@ class OutputRecord(BaseModel):
     sha256: _Hash
     dependencies: list[str]
     fingerprint: _Hash
-    requests: list[_Producer | _Review]
+    requests: list[ProducerRecord | ReviewRecord]
     pdf_sha256: _PdfHash | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -284,10 +288,10 @@ class Saved[ModelT: BaseModel]:
     recover_obscured: bool
 
     @property
-    def origin(self) -> _Origin:
+    def origin(self) -> FileOrigin:
         """Where the file was saved and what its answers were asked for."""
 
-        return _Origin(
+        return FileOrigin(
             fingerprint=self.model.model_dump(include={"fingerprint"})["fingerprint"],
             name=self.name,
             pdf_sha256=self.pdf_sha256,
@@ -295,7 +299,7 @@ class Saved[ModelT: BaseModel]:
         )
 
     @property
-    def requests(self) -> list[_Producer | _Review]:
+    def requests(self) -> list[ProducerRecord | ReviewRecord]:
         """The requests behind the file's answers."""
 
         return self.record.requests
@@ -412,6 +416,8 @@ class OutputFolder:
         for source in self._inputs:
             if not source._is(path, stat=stat):
                 continue
+            # The caller can pass this folder's own proposal as the schema. Reading it
+            # is fine, but a write must not replace it.
             if path == self.folder / _PROPOSAL and (
                 source.label == "editable proposal"
                 or (planning and source.label == "schema" and source.resolved == path)
@@ -453,6 +459,8 @@ class OutputFolder:
             or (_is_answer(name) and self._content(owned, path=path) is None)
         ):
             # A changed answer can be the only copy. Other JSON files are rebuilt.
+            # Overwriting may replace an edited proposal, because a refusal here would
+            # come after the new one was paid for.
             raise OutputError(
                 "Cannot replace an unrecognized output. "
                 "Choose a separate output folder."
@@ -484,8 +492,6 @@ class OutputFolder:
             if index.digest(name) != _sha256(change[1])
             or self._content(_sha256(change[1]), path=folder / name) is None
         }
-        if not writes.keys().isdisjoint(_PAIR):
-            writes = dict(changes)
         outputs = set(index.outputs) - index.with_dependents({*hidden, *writes})
         finished = sorted(outputs.union(shown))
         records = {name: owned for name, (_, owned) in changes.items()}
@@ -520,6 +526,7 @@ class OutputFolder:
             if writes:
                 # The saved index still names the files before they were renamed.
                 self._uncertain.add(folder)
+            # The caller says that the report was not written, so leave none behind.
             if _REPORT in writes:
                 (folder / _REPORT).unlink(missing_ok=True)
             raise
@@ -817,7 +824,7 @@ class OutputFolder:
             or index.digest(name) in (None, found.sha256)
         ):
             return
-        for issued in coroutines._COLLECTED.get() or ():
+        for issued in coroutines.COLLECTED_WARNINGS.get() or ():
             if issued.code == "damaged_output" and issued.details.get("file") == name:
                 return
         coroutines.warn(
@@ -885,10 +892,13 @@ class OutputFolder:
         Returns
         -------
         bool
-            False when the main folder has the file or holds another PDF's results.
+            False when the main folder has the file, holds another PDF's results or
+            doesn't show its facts.
         """
 
         index = self._indexes[self.root]
+        # A survey can't be shown without its facts. Trying would stop the run before
+        # the paid survey is saved in its own folder.
         return (
             self.folder != self.root
             and index.pdf_sha256 == self.pdf_sha256
@@ -1067,7 +1077,7 @@ class OutputFolder:
             for name in names:
                 self._make_folder(self.folder / name)
 
-    def origin(self, name: str, *, key: str, shared: bool = False) -> _Origin:
+    def origin(self, name: str, *, key: str, shared: bool = False) -> FileOrigin:
         """Describe where a model's answer is saved, to check its requests.
 
         Parameters
@@ -1081,12 +1091,12 @@ class OutputFolder:
 
         Returns
         -------
-        _Origin
+        FileOrigin
             The PDF, the recovery setting, the name and the fingerprint.
         """
 
         index = self._indexes[self.root if shared else self.folder]
-        return _Origin(
+        return FileOrigin(
             fingerprint=key,
             name=name,
             pdf_sha256=index.pdf_sha256,
@@ -1275,6 +1285,7 @@ class OutputFolder:
         with self._lock:
             page = self.record(f"pages/{page_index:04d}.json")
             start = f"figures/p{page_index:04d}-"
+            # A report that the user edited is kept, and it can still show these images.
             if page is None or self._report_protected(self.folder):
                 return []
             return self.remove(
@@ -1452,7 +1463,9 @@ class OutputFolder:
                 return
             run = index.record(_RUN)
             if run is not None and run.dependencies:
-                # A standalone call can show results under different settings.
+                # A standalone call can show results under different settings. The
+                # record of a run in progress lists no files yet. It stays, or a crash
+                # would leave no record.
                 hidden.add(_RUN)
             self._commit(changes, folder=self.folder, hidden=hidden, shown=changes)
 

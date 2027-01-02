@@ -53,9 +53,9 @@ from pydelity.assembling.schemas import (
     UnitTable,
     UnresolvedFigure,
     VerifierOutcome,
-    _verifier_outcome,
+    verifier_outcome,
 )
-from pydelity.costs.budget import _format_accounting
+from pydelity.costs.budget import format_accounting
 from pydelity.extracting.schemas import (
     Container,
     ContainerStatus,
@@ -85,9 +85,9 @@ from pydelity.projecting.schemas import (
 )
 from pydelity.proposing.schemas import SchemaNotesFile
 from pydelity.proposing.validators import (
-    _exclusion_reason,
-    _section_exclusions,
+    exclusion_reason,
     schema_nodes,
+    section_exclusions,
 )
 from pydelity.report.images import MANIFEST_FILE_NAME
 from pydelity.report.schemas import PageImage, ReportManifest
@@ -269,7 +269,7 @@ def _answers_table(
                     str(first + 1),
                     f"{answer.target}, {_page_span(first, last)}",
                     "failed: " + ", ".join(failed) if failed else "passed",
-                    _answer_verifier_text(_verifier_outcome(window.verification)),
+                    _answer_verifier_text(verifier_outcome(window.verification)),
                     answer.file,
                 ]
             )
@@ -308,7 +308,7 @@ def _answers_verifier(
     for answer in answers:
         joined = (windows or {}).get(answer.file)
         if joined:
-            every += [_verifier_outcome(window.verification) for window in joined]
+            every += [verifier_outcome(window.verification) for window in joined]
         else:
             every.append(answer.verification)
     outcomes = [outcome for outcome in every if outcome is not None]
@@ -1007,13 +1007,13 @@ def _cost_section(record: RunRecord) -> str:
             step.name,
             step.status,
             str(step.requests),
-            _format_accounting(run.by_step.get(step.name) if run else None),
+            format_accounting(run.by_step.get(step.name) if run else None),
         ]
         for step in record.steps
     ]
     lines = [
-        ("This run", _format_accounting(run)),
-        ("Output folder, every run", _format_accounting(history, folder=True)),
+        ("This run", format_accounting(run)),
+        ("Output folder, every run", format_accounting(history, folder=True)),
     ]
     return _section(
         "cost",
@@ -2879,7 +2879,7 @@ def _schema_entry(path: str | None, *, nodes: set[str], reason: str | None) -> s
     """
 
     if path is None:
-        if not _exclusion_reason(path=path, reason=reason):
+        if not exclusion_reason(path=path, reason=reason):
             return "not placed (no single exclusion with a nonblank reason)"
         return f"left out ({reason})"
     if path not in nodes:
@@ -2971,7 +2971,7 @@ def _schema_section(notes: SchemaNotesFile) -> str:
     """
 
     nodes = {path for path, _ in schema_nodes(notes.domain_schema)}
-    exclusions = _section_exclusions([s for s in notes.sections if s.heading_path])
+    exclusions = section_exclusions([s for s in notes.sections if s.heading_path])
     mapped = sum(section.path in nodes for section in notes.sections)
     left = len(exclusions)
     summary = f"{mapped} mapped, {left} left out"
@@ -2986,7 +2986,7 @@ def _schema_section(notes: SchemaNotesFile) -> str:
         before_text = "none"
     elif before.path is not None:
         before_text = "mapped" if before.path in nodes else "unknown path"
-    elif _exclusion_reason(path=before.path, reason=before.reason):
+    elif exclusion_reason(path=before.path, reason=before.reason):
         before_text = "left out"
     else:
         before_text = "not placed"

@@ -39,13 +39,13 @@ from typing import Literal
 # Package Library
 from pydelity.assembling.chains import (
     ChainContext,
+    LinkedGroups,
     OutlineContext,
     Reference,
     WindowContext,
-    _Groups,
-    _placed_in,
     broken_figures,
     broken_readings,
+    placed_in,
 )
 from pydelity.assembling.schemas import (
     AssemblyCheckResult,
@@ -59,10 +59,10 @@ from pydelity.assembling.schemas import (
     Separator,
     TableAnswer,
 )
-from pydelity.extracting.readings import _grid_problems, _place_cells
+from pydelity.extracting.readings import grid_problems, place_cells
 from pydelity.extracting.schemas import Item, TableCell
 from pydelity.extracting.validators import extra_content
-from pydelity.review import AssemblyCheckName, CheckFailure, _Reason
+from pydelity.review import AssemblyCheckName, CheckFailure, Reason
 from pydelity.surveying.schemas import ItemKind, ItemRole
 from pydelity.utils.check_retries import failure_groups
 from pydelity.verifying.schemas import ContinuingPiece
@@ -274,22 +274,6 @@ def _appended_rows_match(
         if held:
             actual.append(held)
     return actual == list(expected.values())
-
-
-def _blank_replacement(
-    *, plain: bool, previous: str | None = None, source: str, value: str | None
-) -> bool:
-    """Check whether a blank erases the source or the version being corrected.
-
-    Null copies the source in a plain version. Only the simplifier can remove
-    notation, so a source made entirely of marks may have no plain words left.
-    """
-
-    if value is None or value.strip():
-        return False
-    if plain:
-        return any(char.isalnum() for text in (source, previous or "") for char in text)
-    return bool(source.strip() or (previous or "").strip())
 
 
 def _blank_row_pages(
@@ -553,7 +537,7 @@ def _continuing_span_failures(
 
 def _copied_problems(
     piece: ContinuingPiece, *, answer: ChainAnswer, context: ChainContext
-) -> list[_Reason]:
+) -> list[Reason]:
     """Find copied rows that contain either end of a continuing cell.
 
     A repeat can put the anchor several pages before the later cell.
@@ -571,7 +555,7 @@ def _copied_problems(
 
     Returns
     -------
-    list[_Reason]
+    list[Reason]
         What is wrong, each a clause after the piece's name.
     """
 
@@ -592,7 +576,7 @@ def _copied_problems(
         if found.piece is not piece:
             continue
         problems += [
-            _Reason(
+            Reason(
                 condition=f"copied:{cell}",
                 message=f"{cell} {_goes_on(cell=cell, found=found)}, so a cell of its "
                 f"own must hold it, not the copied row {source}",
@@ -775,7 +759,7 @@ def _figure_pages(
 
 def _figure_problem(
     use: _Use, *, context: ChainContext, found: Reference | None
-) -> _Reason | None:
+) -> Reason | None:
     """Tell why a cell's figure cannot be named there, if it cannot.
 
     Parameters
@@ -790,33 +774,33 @@ def _figure_problem(
 
     Returns
     -------
-    _Reason | None
+    Reason | None
         The reason, or ``None`` when it names a figure item of the chain or offered
         to it that is unplaced and can appear in this cell.
     """
 
     if use.reference in context.placed:
         table, row, cell = context.placed[use.reference]
-        return _Reason(
+        return Reason(
             condition="placed_figure",
             message=f"which page extraction placed in row {row}, cell {cell} of "
             f"{table}, so the program lists it in the cell that holds that one; name "
             "it in no cell's figures",
         )
     if found is None:
-        return _Reason(
+        return Reason(
             condition="unknown_figure", message="which names nothing in the chain"
         )
     item = context.items[found.item][1]
     if found.entry is not None or found.row is not None:
-        return _Reason(condition="figure_id", message="which is not an item's ID")
+        return Reason(condition="figure_id", message="which is not an item's ID")
     if item.kind != ItemKind.FIGURE:
-        return _Reason(
+        return Reason(
             condition="figure_kind",
             message=f"which is a {item.kind.value} item, not a figure",
         )
     if use.cell_pages and found.page_index not in use.cell_pages:
-        return _Reason(
+        return Reason(
             condition="figure_page",
             message=f"which is on page index {found.page_index}. This cell covers page "
             f"indices {sorted(use.cell_pages)}. Only list a figure in a cell "
@@ -1002,7 +986,7 @@ def _label_spans(label: _Spanning, *, context: ChainContext) -> dict[str, _RowSp
     return spans
 
 
-def _left_out_text(found: Reference, *, context: ChainContext) -> _Reason | None:
+def _left_out_text(found: Reference, *, context: ChainContext) -> Reason | None:
     """Say why a reference names content the verdicts leave out, if it does.
 
     Parameters
@@ -1014,7 +998,7 @@ def _left_out_text(found: Reference, *, context: ChainContext) -> _Reason | None
 
     Returns
     -------
-    _Reason | None
+    Reason | None
         Such as ``which the verdict for the break after page index 3 leaves out as
         a repeated_header_row``, or ``None`` when nothing it names is left out.
     """
@@ -1030,7 +1014,7 @@ def _left_out_text(found: Reference, *, context: ChainContext) -> _Reason | None
         and record.row in (None, atom.row)
         and record.cell in (None, atom.cell)
     )
-    return _Reason(
+    return Reason(
         condition="omitted_text",
         message="which the verdict for the break after page index "
         f"{record.earlier_page_index} leaves out as a {record.reason}",
@@ -1184,7 +1168,7 @@ def _merged_row_problems(  # noqa: PLR0913 - the row, its place and what it join
     piece: ContinuingPiece,
     spanning: Collection[Reference],
     split: Sequence[Reference],
-) -> list[_Reason]:
+) -> list[Reason]:
     """Tell how the merged row of a ``merge_split_row`` piece breaks it, if it does.
 
     The merged row, with the spanning cells whose rows include it, holds every cell
@@ -1212,7 +1196,7 @@ def _merged_row_problems(  # noqa: PLR0913 - the row, its place and what it join
 
     Returns
     -------
-    list[_Reason]
+    list[Reason]
         What is wrong, each a clause after the piece's name.
     """
 
@@ -1230,7 +1214,7 @@ def _merged_row_problems(  # noqa: PLR0913 - the row, its place and what it join
         found += [f"holds {', '.join(other)}"] if other else []
         rows = dict.fromkeys(f"{cell.item}/r{cell.row}" for cell in split)
         problems.append(
-            _Reason(
+            Reason(
                 condition=f"split_row_members:{number}",
                 message=f"row {number} of the table unit that holds both, its one row "
                 f"with cells of both, {' and '.join(found)}, and with the spanning "
@@ -1252,7 +1236,7 @@ def _merged_row_problems(  # noqa: PLR0913 - the row, its place and what it join
         seconds = [place for place, item in enumerate(items) if item == later]
         if firsts and seconds and max(firsts) + 1 != min(seconds):
             problems.append(
-                _Reason(
+                Reason(
                     condition=f"split_row_order:{number}:{cell_number}",
                     message=f"in row {number} of the table unit that holds both, cells"
                     f"[{cell_number}] lists {', '.join(cell.sources)}, and {earlier}'s "
@@ -1271,7 +1255,7 @@ def _merged_table_problems(  # noqa: PLR0913 - the rows and what they join
     piece: ContinuingPiece,
     spanning: Collection[Reference],
     split: Sequence[Reference],
-) -> list[_Reason]:
+) -> list[Reason]:
     """Tell how a table unit holding both tables breaks a ``merge_split_row`` piece.
 
     Exactly one row holds cells of both tables outside spanning cells, and it keeps
@@ -1297,7 +1281,7 @@ def _merged_table_problems(  # noqa: PLR0913 - the rows and what they join
 
     Returns
     -------
-    list[_Reason]
+    list[Reason]
         What is wrong, each a clause after the piece's name.
     """
 
@@ -1306,7 +1290,7 @@ def _merged_table_problems(  # noqa: PLR0913 - the rows and what they join
     both = _rows_with_both(rows, context=context, piece=piece, spanning=spanning)
     if len(both) != 1:
         return [
-            _Reason(
+            Reason(
                 condition="merged_row_count",
                 message=f"the table unit that holds both has {len(both)} rows with "
                 "cells of both, and exactly one row joins the split row",
@@ -1338,7 +1322,7 @@ def _merged_table_problems(  # noqa: PLR0913 - the rows and what they join
     ):
         if wrong:
             problems.append(
-                _Reason(
+                Reason(
                     condition=f"merged_row_position:{item}",
                     message=f"in the table unit that holds both, cells of {item} are "
                     f"in {_row_names(wrong)}, {where} row {merged}, its one row with "
@@ -1479,7 +1463,7 @@ def _ordinary_spans(
 
 def _page_cell_problems(
     found: _Spanning, *, context: ChainContext, split: Collection[str]
-) -> list[_Reason]:
+) -> list[Reason]:
     """Tell how a spanning cell breaks the order of its page cells, if it does.
 
     It holds cells only of the tables of the pieces whose continuing cells it
@@ -1500,7 +1484,7 @@ def _page_cell_problems(
 
     Returns
     -------
-    list[_Reason]
+    list[Reason]
         What is wrong, each a clause after the piece's name.
     """
 
@@ -1523,7 +1507,7 @@ def _page_cell_problems(
     others = [str(atom) for atom in held if atom.item not in tables]
     if others:
         problems.append(
-            _Reason(
+            Reason(
                 condition=f"other_tables:{first.anchor}",
                 message=f"the cell that holds {first.anchor}, which {_goes_on(first)}, "
                 f"also holds {', '.join(others)}, and it must hold cells only of "
@@ -1533,7 +1517,7 @@ def _page_cell_problems(
     runs = [item for item, _ in groupby(atom.item for atom in held)]
     if runs != sorted(set(runs), key=context.places.__getitem__):
         problems.append(
-            _Reason(
+            Reason(
                 condition=f"table_order:{first.anchor}",
                 message=f"the cell that holds {first.anchor} lists "
                 f"{', '.join(found.cell.sources)}, and it must list each table's cells "
@@ -1543,7 +1527,7 @@ def _page_cell_problems(
     for cells in _page_cells(found, context=context).values():
         if len(cells) > 1 and not _share_column(cells=cells, context=context):
             problems.append(
-                _Reason(
+                Reason(
                     condition=f"column:{first.anchor}:{cells[0].item}",
                     message=f"the cells of {cells[0].item} in the cell that holds "
                     f"{first.anchor} must lie one above another in the same column",
@@ -1558,7 +1542,7 @@ def _page_cell_problems(
                     else ""
                 )
                 problems.append(
-                    _Reason(
+                    Reason(
                         condition=f"row_sequence:{before}:{after}",
                         message=f"in the cell that holds {first.anchor}, {after} comes "
                         f"after {before}{left}, so it must start in row {start} of "
@@ -1632,7 +1616,7 @@ def _piece_join_problems(
     context: ChainContext,
     slots: Sequence[_Slot],
     spanning: Collection[Reference],
-) -> list[_Reason]:
+) -> list[Reason]:
     """Tell how the units break what one piece of the verdicts says, if they do.
 
     Parameters
@@ -1650,7 +1634,7 @@ def _piece_join_problems(
 
     Returns
     -------
-    list[_Reason]
+    list[Reason]
         What is wrong, each a clause after the piece's name, or nothing when the
         units keep the piece.
     """
@@ -1661,7 +1645,7 @@ def _piece_join_problems(
         start = context.items[piece.later_item][1].entries
         if (end and earlier != end[-1].id) or (start and later != start[0].id):
             return [
-                _Reason(
+                Reason(
                     condition="list_boundary",
                     message="must join a list at its last entry on the earlier page "
                     "and its first entry on the later page",
@@ -1671,7 +1655,7 @@ def _piece_join_problems(
         if any(_neighbors(slot.sources, earlier, later) for slot in slots):
             return []
         return [
-            _Reason(
+            Reason(
                 condition="neighbors",
                 message=f"joins {earlier} to {later} with {piece.join}, so they must "
                 f"be neighbors in one slot, {earlier} first",
@@ -1681,7 +1665,7 @@ def _piece_join_problems(
         if _new_entry_kept(answer, earlier=earlier, later=later):
             return []
         return [
-            _Reason(
+            Reason(
                 condition="new_entry",
                 message=f"starts a new entry at {later} after {earlier}, so one entry "
                 "of a list "
@@ -1689,7 +1673,7 @@ def _piece_join_problems(
             )
         ]
     return [
-        _Reason(
+        Reason(
             condition=problem.condition,
             message=f"joins {piece.later_item} to {piece.earlier_item} with "
             f"{piece.join}, but {problem}",
@@ -1700,7 +1684,7 @@ def _piece_join_problems(
     ]
 
 
-def _place_problem(place: _Place, *, found: Reference, item: Item) -> _Reason | None:
+def _place_problem(place: _Place, *, found: Reference, item: Item) -> Reason | None:
     """Tell why a reference to the chain's content does not fit its place, if not.
 
     Parameters
@@ -1714,7 +1698,7 @@ def _place_problem(place: _Place, *, found: Reference, item: Item) -> _Reason | 
 
     Returns
     -------
-    _Reason | None
+    Reason | None
         The reason, or ``None`` when it fits.
     """
 
@@ -1723,7 +1707,7 @@ def _place_problem(place: _Place, *, found: Reference, item: Item) -> _Reason | 
         return (
             None
             if is_row
-            else _Reason(
+            else Reason(
                 condition="expected_row",
                 message="which is not a table row, as <item>/r<row>",
             )
@@ -1733,21 +1717,21 @@ def _place_problem(place: _Place, *, found: Reference, item: Item) -> _Reason | 
         return (
             None
             if whole
-            else _Reason(condition="expected_item", message="which is not an item's ID")
+            else Reason(condition="expected_item", message="which is not an item's ID")
         )
     if is_row:
-        return _Reason(
+        return Reason(
             condition="unexpected_row",
             message="which is a table row; a slot takes items, list entries and cells",
         )
     if found.cell is not None and place == "text":
-        return _Reason(
+        return Reason(
             condition="unexpected_cell",
             message="which is a table cell; a unit's text takes text and code items "
             "and list entries",
         )
     if found.entry is None and found.cell is None and item.kind not in _TEXT_KINDS:
-        return _Reason(
+        return Reason(
             condition="slot_kind",
             message=f"which is a {item.kind.value} item; a slot takes text and code "
             "items, list entries and table cells",
@@ -1761,7 +1745,7 @@ def _reach_problems(
     context: ChainContext,
     rows: Sequence[RowAnswer],
     spanning: Collection[Reference],
-) -> list[_Reason]:
+) -> list[Reason]:
     """Check the rows beside a continuing cell against its page sources.
 
     For each of its page cells, and for each continuing cell it carries that names no
@@ -1784,7 +1768,7 @@ def _reach_problems(
 
     Returns
     -------
-    list[_Reason]
+    list[Reason]
         What is wrong, each a clause after the piece's name.
     """
 
@@ -1829,7 +1813,7 @@ def _reach_problems(
         outside = sorted(p for p in positions if not number <= p <= last)
         if outside:
             problems.append(
-                _Reason(
+                Reason(
                     condition=f"short_span:{first}:{item}",
                     message=f"the cell that holds {first} spans {reach} of the table "
                     f"unit that holds both, and cells from {name} are in "
@@ -1848,7 +1832,7 @@ def _reach_problems(
     ]
     if extra:
         problems.append(
-            _Reason(
+            Reason(
                 condition=f"long_span:{first}",
                 message=f"the cell that holds {first} spans {reach}, but its page "
                 f"cells do not cover the sources in {_row_names(extra)}",
@@ -1857,7 +1841,7 @@ def _reach_problems(
     return problems
 
 
-def _reference_problem(use: _Use, *, context: ChainContext) -> _Reason | None:
+def _reference_problem(use: _Use, *, context: ChainContext) -> Reason | None:
     """Tell why a reference cannot be where it is, if it cannot.
 
     Parameters
@@ -1869,7 +1853,7 @@ def _reference_problem(use: _Use, *, context: ChainContext) -> _Reason | None:
 
     Returns
     -------
-    _Reason | None
+    Reason | None
         The reason, as a clause after the reference, or ``None`` when it is
         allowed there.
     """
@@ -1878,12 +1862,12 @@ def _reference_problem(use: _Use, *, context: ChainContext) -> _Reason | None:
     if use.place == "figure":
         return _figure_problem(context=context, found=found, use=use)
     if found is None:
-        return _Reason(
+        return Reason(
             condition="unknown_ref", message="which names nothing in the chain"
         )
     item = context.items[found.item][1]
     if found.item in context.offered:
-        return _Reason(
+        return Reason(
             condition="offered_figure",
             message="which is a figure offered to the chain, so it can be named only "
             "in a cell's figures",
@@ -1893,7 +1877,7 @@ def _reference_problem(use: _Use, *, context: ChainContext) -> _Reason | None:
         found.row >= len(rows)
         or (found.cell is not None and found.cell >= len(rows[found.row]))
     ):
-        return _Reason(
+        return Reason(
             condition="missing_source", message=f"which {found.item} does not have"
         )
     problem = _place_problem(use.place, found=found, item=item)
@@ -1981,7 +1965,7 @@ def _row_figures(row: RowAnswer, *, context: ChainContext) -> list[tuple[str, in
     for cell in row.cells or []:
         pictures.extend((figure, cell.row_span) for figure in cell.figures)
         if context.placed:
-            placed = _placed_in(context=context, sources=cell.sources)
+            placed = placed_in(context=context, sources=cell.sources)
             pictures.extend((figure, cell.row_span) for figure in placed)
     return pictures
 
@@ -2234,7 +2218,7 @@ def _share_column(*, cells: Sequence[Reference], context: ChainContext) -> bool:
 
     rows = _rows(context.items[cells[0].item][1])
     boundaries = {cell.row for cell in cells if cell.row is not None}
-    _, problems, columns = _place_cells(boundaries=boundaries, joined=False, rows=rows)
+    _, problems, columns = place_cells(boundaries=boundaries, joined=False, rows=rows)
     if problems:
         return False
     intervals = [
@@ -2410,7 +2394,7 @@ def _spanning_problems(
     context: ChainContext,
     spanning: Collection[Reference],
     unit: int,
-) -> list[_Reason]:
+) -> list[Reason]:
     """Tell how the spanning cells that carry a table piece's continuing cells break it.
 
     Each spanning cell that carries one of the piece's continuing cells sits in the
@@ -2436,7 +2420,7 @@ def _spanning_problems(
 
     Returns
     -------
-    list[_Reason]
+    list[Reason]
         What is wrong, each a clause after the piece's name.
     """
 
@@ -2448,7 +2432,7 @@ def _spanning_problems(
         first = found.carried[0]
         if found.unit != unit:
             problems.append(
-                _Reason(
+                Reason(
                     condition=f"spanning_unit:{first.anchor}",
                     message=f"the cell that holds {first.anchor}, which "
                     f"{_goes_on(first)}, is in units[{found.unit}], and it must be in "
@@ -2457,7 +2441,7 @@ def _spanning_problems(
             )
         held = _source_atoms(found.cell.sources, context=context)
         problems += [
-            _Reason(
+            Reason(
                 condition=f"separated:{each.standing}:{each.later}",
                 message=f"{each.standing} goes on past the break with {each.later}, so "
                 f"the cell that holds {each.standing} must hold {each.later} too",
@@ -2569,7 +2553,7 @@ def _split_tables(
     return tables
 
 
-def _table_grid_problems(table: TableAnswer, *, context: ChainContext) -> list[_Reason]:
+def _table_grid_problems(table: TableAnswer, *, context: ChainContext) -> list[Reason]:
     """Check copied and rebuilt rows together when all copied rows exist."""
 
     rows: list[Sequence[TableCell | CellAnswer]] = []
@@ -2585,13 +2569,13 @@ def _table_grid_problems(table: TableAnswer, *, context: ChainContext) -> list[_
         if found.row >= len(source):
             return []
         rows.append(source[found.row])
-    return _grid_problems(header_rows=table.header_rows, joined=True, rows=rows)[1]
+    return grid_problems(header_rows=table.header_rows, joined=True, rows=rows)[1]
 
 
 def _table_groups(context: ChainContext) -> list[list[str]]:
     """Group the page tables whose rows must stay in order across breaks."""
 
-    groups = _Groups()
+    groups = LinkedGroups()
     for _, _, piece in context.pieces:
         if piece.join in ("append_rows", "merge_split_row"):
             groups.join(first=piece.earlier_item, second=piece.later_item)
@@ -2604,7 +2588,7 @@ def _table_join_problems(
     context: ChainContext,
     piece: ContinuingPiece,
     spanning: Collection[Reference],
-) -> list[_Reason]:
+) -> list[Reason]:
     """Tell how the units break an ``append_rows`` or ``merge_split_row`` piece.
 
     Which table unit holds both tables, from `_holding_unit`, and how its rows hold
@@ -2624,7 +2608,7 @@ def _table_join_problems(
 
     Returns
     -------
-    list[_Reason]
+    list[Reason]
         What the table unit holding both tables gets wrong, then what the spanning
         cells that carry the piece's continuing cells get wrong, or that no table
         unit holds both, or nothing when the units keep the piece.
@@ -2634,7 +2618,7 @@ def _table_join_problems(
     index = _holding_unit(piece, answer=answer, context=context, spanning=spanning)
     if index is None:
         return [
-            _Reason(
+            Reason(
                 condition="separate_tables",
                 message=f"no table unit holds the rows of both {earlier} and {later}",
             )
@@ -2645,7 +2629,7 @@ def _table_join_problems(
         piece, answer=answer, context=context, spanning=spanning, unit=index
     )
     split = _split_cells(piece, context=context)
-    problems: list[_Reason] = []
+    problems: list[Reason] = []
     if split is not None:
         cells = [
             found
@@ -2763,7 +2747,7 @@ def _unit_items(*, context: ChainContext, uses: Sequence[_Use]) -> dict[int, set
 
 def _unit_problems(
     index: int, unit: ChainUnit, *, context: ChainContext
-) -> list[_Reason]:
+) -> list[Reason]:
     """Find how one unit fails to fill the field its kind uses.
 
     Parameters
@@ -2777,7 +2761,7 @@ def _unit_problems(
 
     Returns
     -------
-    list[_Reason]
+    list[Reason]
         What is wrong, each a sentence without the check's name.
     """
 
@@ -2794,7 +2778,7 @@ def _unit_problems(
     if filled != [used]:
         others = ", ".join(name for name in values if name != used)
         problems.append(
-            _Reason(
+            Reason(
                 condition=f"fields:{used}",
                 message=f"{path} is a {unit.kind.value} unit, so it fills {used} and "
                 f"sets {others} "
@@ -2806,7 +2790,7 @@ def _unit_problems(
         kind = context.items[found.item][1].kind
         if kind != unit.kind:
             problems.append(
-                _Reason(
+                Reason(
                     condition="item_kind",
                     message=f"{path}.item is {unit.item}, a {kind.value} item, not a "
                     f"{unit.kind.value} item",
@@ -2814,12 +2798,12 @@ def _unit_problems(
             )
     if unit.text is not None and not unit.text.sources:
         problems.append(
-            _Reason(
+            Reason(
                 condition="text_without_source", message=f"{path}.text has no sources"
             )
         )
     problems += [
-        _Reason(
+        Reason(
             condition=f"entry_without_source:{number}",
             message=f"{path}.entries[{number}] has no sources",
         )
@@ -2830,7 +2814,7 @@ def _unit_problems(
         if (row.source is None) == (row.cells is None):
             given = "neither" if row.source is None else "both"
             problems.append(
-                _Reason(
+                Reason(
                     condition=f"row_fields:{number}",
                     message=f"{path}.table.rows[{number}] gives {given} of source and "
                     "cells; give one and set the other to null",
@@ -2841,12 +2825,12 @@ def _unit_problems(
 
 def _unit_source_problems(
     *, context: ChainContext, index: int, items: Collection[str]
-) -> list[_Reason]:
+) -> list[Reason]:
     """Keep separate continuations and prevent a caption from becoming its target."""
 
     if not items:
         return [
-            _Reason(
+            Reason(
                 condition="no_members",
                 message=f"units[{index}] names none of the chain's content",
             )
@@ -2854,7 +2838,7 @@ def _unit_source_problems(
     groups = {context.chain.source_groups[item] for item in items}
     if len(groups) > 1:
         return [
-            _Reason(
+            Reason(
                 condition="independent_pieces",
                 message=f"units[{index}] mixes independent continuations. Keep their "
                 "content "
@@ -2864,7 +2848,7 @@ def _unit_source_problems(
     roles = {context.items[item][1].role for item in items}
     if ItemRole.CAPTION in roles and len(roles) > 1:
         return [
-            _Reason(
+            Reason(
                 condition="mixed_caption",
                 message=f"units[{index}] must keep the caption separate from other "
                 "content",
@@ -2959,6 +2943,39 @@ def _uses(answer: ChainAnswer, *, context: ChainContext | None = None) -> list[_
         if unit.item is not None:
             uses.append(_Use(f"{path}.item", "item", unit.item, index))
     return uses
+
+
+def blank_replacement(
+    *, plain: bool, previous: str | None = None, source: str, value: str | None
+) -> bool:
+    """Check whether a blank erases the source or the version being corrected.
+
+    Null copies the source in a plain version. Only the simplifier can remove
+    notation, so a source made entirely of marks may have no plain words left.
+
+    Parameters
+    ----------
+    plain
+        Whether the value is a plain version.
+    previous
+        The version that the value replaces, if any.
+    source
+        The text that the value rewrites or translates.
+    value
+        The new text, or ``None`` to keep the source.
+
+    Returns
+    -------
+    bool
+        Whether the value is blank although the source or earlier version has words to
+        keep.
+    """
+
+    if value is None or value.strip():
+        return False
+    if plain:
+        return any(char.isalnum() for text in (source, previous or "") for char in text)
+    return bool(source.strip() or (previous or "").strip())
 
 
 def check_coverage(answer: ChainAnswer, context: ChainContext) -> list[CheckFailure]:
@@ -3145,7 +3162,7 @@ def check_kinds(answer: ChainAnswer, context: ChainContext) -> list[CheckFailure
         problems = _unit_problems(index, unit, context=context)
         if unit.table is not None and not problems:
             problems.extend(
-                _Reason(
+                Reason(
                     condition=problem.condition,
                     message=f"units[{index}].table {problem}",
                 )
@@ -3323,7 +3340,7 @@ def check_plain_versions(
         )
         for text in answer.texts
         if text.id in sent
-        and _blank_replacement(
+        and blank_replacement(
             plain=True,
             previous=previous.get(text.id),
             source=sent[text.id],

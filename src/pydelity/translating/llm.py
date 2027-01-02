@@ -86,7 +86,7 @@ async def ask_translator(
         agent=TRANSLATOR,
         content=content,
         model=model,
-        target=batch._target,
+        target=batch.target,
         where=f"{translation_label(batch, translate_to=translate_to)}, {TRANSLATOR}",
     )
 
@@ -148,7 +148,7 @@ async def verify_translations(
         model=model,
         results=check_results,
         shown="the texts",
-        target=batch._target,
+        target=batch.target,
         verdict_type=TranslationVerifierVerdict
         if batch.styles
         else TextOnlyTranslationVerifierVerdict,

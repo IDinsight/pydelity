@@ -7,6 +7,8 @@ Nothing here reads or writes a file.
 """
 
 # Standard Library
+import re
+
 from collections.abc import Callable, Iterable, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
 from functools import cache
@@ -18,27 +20,27 @@ from pydantic import BaseModel
 # Package Library
 from pydelity.errors import OutputError
 from pydelity.utils.check_retries import (
-    _check_results,
-    _covered,
-    _RecordedCheck,
-    _valid_exhaustion,
+    RecordedCheck,
+    RecordedReview,
+    covers_failures,
     mark_kept,
+    require_complete_checks,
 )
 from pydelity.utils.files import answer_file_name
 from pydelity.utils.fingerprints import (
-    _Completed,
-    _Evidence,
-    _ImagePart,
-    _Origin,
-    _Outcome,
-    _outcome_hash,
-    _Producer,
-    _RequestInputs,
-    _Review,
-    _TextPart,
+    CompletedRequest,
+    FileOrigin,
+    ProducerRecord,
+    PromptImage,
+    PromptText,
+    RecordedOutcome,
+    RequestEvidence,
+    RequestInputs,
+    ReviewRecord,
+    outcome_hash,
     prompt_hash,
 )
-from pydelity.utils.pdf import _pdf_evidence, _snapshot_sha256
+from pydelity.utils.pdf import pdf_evidence, snapshot_digest
 
 
 class _Attempted(Protocol):
@@ -47,13 +49,6 @@ class _Attempted(Protocol):
     @property
     def attempts(self) -> int:
         """How many attempts the reviewer used."""
-
-
-class _Checks[AnswerT](Protocol):
-    """Run every live check on a complete correction before normalization."""
-
-    def __call__(self, *, answer: AnswerT, attempts: int) -> Sequence[_RecordedCheck]:
-        """Check a correction in its current context."""
 
 
 class _Original[AnswerT](Protocol):
@@ -68,14 +63,14 @@ class _Original[AnswerT](Protocol):
         """How many attempts the producer used."""
 
     @property
-    def checks(self) -> Sequence[_RecordedCheck]:
+    def checks(self) -> Sequence[RecordedCheck]:
         """The producer's own checks and retry decisions."""
 
 
 class _Recorded(Protocol):
     """A saved file that can list the requests behind its answers."""
 
-    def _outcomes(self, origin: _Origin) -> list[_Outcome]:
+    def _outcomes(self, origin: FileOrigin) -> list[RecordedOutcome]:
         """List each answer and review in the order they were requested."""
 
     def model_dump_json(self) -> str:
@@ -94,23 +89,23 @@ class _RecordedFile[FileT: _Recorded](Protocol):
         """The file's contents."""
 
     @property
-    def origin(self) -> _Origin:
+    def origin(self) -> FileOrigin:
         """The PDF, recovery setting, name and fingerprint of the file."""
 
     @property
-    def requests(self) -> Sequence[_Review]:
+    def requests(self) -> Sequence[ReviewRecord]:
         """The requests recorded with the file."""
 
 
 class _Reviewable[ReviewT](_Original[BaseModel], Protocol):
     """An answer file with the review of the answer in it."""
 
-    def model_copy(self, *, update: dict[str, object]) -> Self:
-        """Keep the submission while updating its checks and review."""
-
     @property
     def fingerprint(self) -> str:
         """The producer's request in its actual form."""
+
+    def model_copy(self, *, update: dict[str, object]) -> Self:
+        """Keep the submission while updating its checks and review."""
 
     @property
     def verification(self) -> ReviewT | None:
@@ -123,63 +118,15 @@ class _Selection[AnswerT]:
 
     answer: AnswerT = field(repr=False)
     attempts: int
-    checks: Sequence[_RecordedCheck] = field(repr=False)
-    verification: "_Verification[AnswerT] | None" = field(repr=False)
-
-
-@dataclass(frozen=True, kw_only=True)
-class _Submission[FileT]:
-    """An owned answer file and its proven records, with a gap for each other one."""
-
-    file: Final[FileT]
-    records: Sequence[_Review | None]
-
-    @property
-    def _producer(self) -> _Review | None:
-        """The record of the request that gave the answer."""
-
-        return self.records[0]
-
-    @property
-    def _reviewer(self) -> _Review | None:
-        """The record of the request that reviewed the answer."""
-
-        return self.records[1] if len(self.records) > 1 else None
-
-
-class _Verdict[AnswerT](Protocol):
-    """A verifier can propose a complete replacement."""
-
-    @property
-    def corrected(self) -> AnswerT | None:
-        """The proposed answer when present."""
-
-
-class _Verification[AnswerT](Protocol):
-    """The recorded review, including its own retry decisions."""
-
-    @property
-    def attempts(self) -> int:
-        """How many attempts the reviewer used."""
-
-    @property
-    def correction_applied(self) -> bool:
-        """Whether the selected result uses the correction."""
-
-    @property
-    def correction_failures(self) -> Sequence[_RecordedCheck]:
-        """The checks that failed on the correction."""
-
-    @property
-    def verdict(self) -> _Verdict[AnswerT]:
-        """The verdict that belongs to the reviewed proposal."""
-
-    def model_copy(self, *, update: dict[str, object]) -> Self:
-        """Keep the verdict while updating its local disposition."""
+    checks: Sequence[RecordedCheck] = field(repr=False)
+    verification: "RecordedReview[AnswerT] | None" = field(repr=False)
 
 
 def _compatibility(
-    *, outcome: _Outcome, record: _Producer | _Review, visibility_sha256: str | None
+    *,
+    outcome: RecordedOutcome,
+    record: ProducerRecord | ReviewRecord,
+    visibility_sha256: str | None,
 ) -> str:
     """Bind the immutable output independently of later review and publication."""
 
@@ -195,15 +142,18 @@ def _compatibility(
         outcome.proposal,
         outcome.schema,
         outcome.decoder_sha256,
-        _snapshot_sha256(inputs.pdf_sha256),
+        snapshot_digest(inputs.pdf_sha256),
         _transport(evidence=record.evidence, inputs=inputs),
         visibility_sha256,
     )
 
 
 def _live_record(
-    *, completed: _Completed, outcome: _Outcome, visibility_sha256: str | None
-) -> _Review:
+    *,
+    completed: CompletedRequest,
+    outcome: RecordedOutcome,
+    visibility_sha256: str | None,
+) -> ReviewRecord:
     """Require evidence from the completed adapter before issuing a record."""
 
     inputs = completed.inputs
@@ -219,7 +169,7 @@ def _live_record(
         outcome.attempts,
         prompt_hash(outcome.answer),
         outcome.decoder_sha256,
-        _snapshot_sha256(inputs.pdf_sha256),
+        snapshot_digest(inputs.pdf_sha256),
         _transport(evidence=evidence, inputs=inputs),
     )
     if observed != expected:
@@ -230,13 +180,13 @@ def _live_record(
         "fingerprint": completed.fingerprint,
         "prompt_sha256": completed.prompt_sha256,
         "proposal_sha256": completed.proposal_sha256,
-        "target": outcome._target,
+        "target": outcome.target,
     }
     # The digest omits itself. Validate the complete record before returning it.
     if completed.exhausted_strict is None:
-        draft = _Review.model_construct(**details)
+        draft = ReviewRecord.model_construct(**details)
     else:
-        draft = _Producer.model_construct(
+        draft = ProducerRecord.model_construct(
             **details, exhausted_strict=completed.exhausted_strict
         )
     digest = _compatibility(
@@ -248,10 +198,10 @@ def _live_record(
 def _marked_checks(
     *,
     check_retries: int,
-    checks: Sequence[_RecordedCheck],
+    checks: Sequence[RecordedCheck],
     original: bool,
-    saved: Sequence[_RecordedCheck],
-) -> list[_RecordedCheck]:
+    saved: Sequence[RecordedCheck],
+) -> list[RecordedCheck]:
     """Label only selected work after accounting for every strict occurrence."""
 
     attempts = checks[0].attempts
@@ -267,6 +217,8 @@ def _marked_checks(
                 # Every strict occurrence on this producer matched its live record.
                 failure.left_because = "retries_ran_out"
             elif failure.left_because == "retries_ran_out":
+                # Drop a reason that the number of attempts rules out, or the review
+                # list would give a wrong one.
                 if attempts <= check_retries:
                     failure.left_because = "rechecked"
             elif failure.left_because == "model_kept" and attempts == 1:
@@ -275,96 +227,12 @@ def _marked_checks(
     return results
 
 
-def _matching_document_review[ReviewT: _Attempted](
-    *,
-    check_retries: int,
-    original: _Reviewable[ReviewT],
-    prompt: Callable[[bool], str],
-    sources: Mapping[str, _Submission[_Reviewable[ReviewT]]],
-) -> tuple[str | None, ReviewT | None]:
-    """Match a review in the form of the document that the reviewer saw.
-
-    Prefer the review saved with this answer. A producer that falls back to
-    text can repeat a submission whose reviewer saw the PDF, or vice versa.
-    ``prompt`` hashes today's review request with the PDF or, given ``True``,
-    with the document's text.
-    """
-
-    prepared = cache(prompt)
-    found = _matching_review(
-        answer=original.answer,
-        check_retries=check_retries,
-        matches=lambda record, _review: record._repeats(
-            prompt_sha256=prepared(record.evidence.pdf_sha256 is None)
-        ),
-        sources=(
-            (key, sources[key]._reviewer, sources[key].file.verification)
-            for key in sorted(sources, key=lambda key: key != original.fingerprint)
-        ),
-    )
-    return (None, None) if found is None else found
-
-
-def _matching_producer(
-    record: _Review | None,
-    *,
-    parts: Sequence[_ImagePart | _TextPart] = (),
-    prompt_sha256: str,
-) -> _Producer | None:
-    """Return a producer's record if the step would still send the same request."""
-
-    if isinstance(record, _Producer) and record._repeats(
-        parts=parts, prompt_sha256=prompt_sha256
-    ):
-        return record
-    return None
-
-
-def _matching_review[SourceT, ReviewT: _Attempted](
-    *,
-    answer: BaseModel,
-    check_retries: int,
-    matches: Callable[[_Review, ReviewT], bool],
-    sources: Iterable[tuple[SourceT, _Review | None, ReviewT | None]],
-) -> tuple[SourceT, ReviewT] | None:
-    """Find a proven review of exactly this answer.
-
-    Parameters
-    ----------
-    answer
-        The answer that the reviewer must have been shown.
-    check_retries
-        The retry allowance for the review.
-    matches
-        Whether the step would still send the recorded request. It is called
-        only for a review of this answer, since it can prepare a long prompt.
-    sources
-        Where each saved review comes from, with its record, in order of
-        preference.
-
-    Returns
-    -------
-    tuple[SourceT, ReviewT] | None
-        The first match and where it comes from.
-    """
-
-    proposal = _outcome_hash(answer)
-    for source, record, review in sources:
-        if (
-            record is not None
-            and review is not None
-            and record.proposal_sha256 == proposal
-            and type(review.attempts) is int
-            and 1 <= review.attempts <= check_retries + 1
-            and matches(record, review)
-        ):
-            return source, review
-    return None
-
-
 def _ordered_records(
-    *, outcomes: Sequence[_Outcome], previous: Sequence[_Review], writing: bool
-) -> Sequence[_Review | None]:
+    *,
+    outcomes: Sequence[RecordedOutcome],
+    previous: Sequence[ReviewRecord],
+    writing: bool,
+) -> Sequence[ReviewRecord | None]:
     """Leave a gap for missing proof without shifting another role or range.
 
     Require the surviving roles and targets in order on read. A rewrite
@@ -389,7 +257,7 @@ def _ordered_records(
     return records
 
 
-def _planned_outcomes(file: _Recorded, *, origin: _Origin) -> list[_Outcome]:
+def _planned_outcomes(file: _Recorded, *, origin: FileOrigin) -> list[RecordedOutcome]:
     """List a file's requests, if an answer has the name that its key gives."""
 
     kind = getattr(file, "kind", None)
@@ -401,20 +269,20 @@ def _planned_outcomes(file: _Recorded, *, origin: _Origin) -> list[_Outcome]:
 
 
 def _proves(
-    *, outcome: _Outcome, record: _Review, visibility_sha256: str | None
+    *, outcome: RecordedOutcome, record: ReviewRecord, visibility_sha256: str | None
 ) -> bool:
     """Check the role, pages, final attempt, evidence and digest of one record."""
 
     inputs, evidence = outcome.inputs, record.evidence
     if (
         record.agent != inputs.agent
-        or record.target != outcome._target
+        or record.target != outcome.target
         or outcome.review != (record.proposal_sha256 is not None)
-        or outcome.review == isinstance(record, _Producer)
+        or outcome.review == isinstance(record, ProducerRecord)
     ):
         return False
     attempts, limit = outcome.attempts, inputs.check_retries + 1
-    if isinstance(record, _Producer):
+    if isinstance(record, ProducerRecord):
         valid = _valid_exhaustion(
             attempts=attempts,
             check_retries=inputs.check_retries,
@@ -439,12 +307,12 @@ def _proves(
 
 def _records(
     *,
-    completed: Mapping[_RequestInputs, _Completed] | None,
+    completed: Mapping[RequestInputs, CompletedRequest] | None,
     label: str | None,
-    outcomes: Sequence[_Outcome],
-    previous: Sequence[_Review],
+    outcomes: Sequence[RecordedOutcome],
+    previous: Sequence[ReviewRecord],
     visibility_sha256: str | None,
-) -> list[_Review | None]:
+) -> list[ReviewRecord | None]:
     """Check each position independently. Only a completed call can supply new proof."""
 
     aligned = _ordered_records(
@@ -452,7 +320,7 @@ def _records(
     )
     saved = []
     for part, prior in zip(outcomes, aligned, strict=True):
-        outcome = part._labeled(label=label, record=prior)
+        outcome = part.labeled(label=label, record=prior)
         live = completed.get(outcome.inputs) if completed is not None else None
         record = (
             prior
@@ -468,16 +336,316 @@ def _records(
     return saved
 
 
-def _retained_checks(
+def _transport(*, evidence: RequestEvidence, inputs: RequestInputs) -> str | None:
+    """Compare the actual attachment, including its cut boundaries."""
+
+    if evidence.transport is None or evidence.pdf_sha256 is None:
+        return None
+    return pdf_evidence(
+        bounds=inputs.bounds,
+        pdf_sha256=evidence.pdf_sha256,
+        source_sha256=inputs.pdf_sha256,
+        transport=evidence.transport,
+    ).compatibility
+
+
+def _valid_exhaustion(
+    *, attempts: int, check_retries: int, exhausted_strict: list[str]
+) -> bool:
+    """Check a matched producer's terminal record before considering its review.
+
+    An explicit empty list records that the producer exhausted no strict failures.
+    """
+
+    if type(attempts) is not int or type(check_retries) is not int:
+        return False
+    limit = check_retries + 1
+    if not 1 <= attempts <= limit or not isinstance(exhausted_strict, list):
+        return False
+    if not exhausted_strict:
+        return True
+    return attempts == limit and all(
+        isinstance(digest, str) and re.fullmatch("sha256:[0-9a-f]{64}", digest)
+        for digest in exhausted_strict
+    )
+
+
+class CorrectionChecks[AnswerT](Protocol):
+    """Run every live check on a complete correction before normalization."""
+
+    def __call__(self, *, answer: AnswerT, attempts: int) -> Sequence[RecordedCheck]:
+        """Check a correction in its current context."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class Submission[FileT]:
+    """An owned answer file and its proven records, with a gap for each other one."""
+
+    file: Final[FileT]
+    records: Sequence[ReviewRecord | None]
+
+    @property
+    def producer(self) -> ReviewRecord | None:
+        """The record of the request that gave the answer."""
+
+        return self.records[0]
+
+    @property
+    def reviewer(self) -> ReviewRecord | None:
+        """The record of the request that reviewed the answer."""
+
+        return self.records[1] if len(self.records) > 1 else None
+
+
+def issue_requests(  # noqa: PLR0913 - a file's answers and what proves them
+    file: _Recorded,
+    *,
+    completed: MutableMapping[RequestInputs, CompletedRequest],
+    label: str | None = None,
+    origin: FileOrigin,
+    previous: Sequence[ReviewRecord] = (),
+    visibility_sha256: str | None = None,
+) -> list[ProducerRecord | ReviewRecord]:
+    """Record the requests behind every answer in a file that is about to be saved.
+
+    Parameters
+    ----------
+    file
+        The file's new contents.
+    completed
+        The answers that the step received and has not saved yet. Those that this
+        file holds are taken out.
+    label
+        What the step calls the unit that it asked about.
+    origin
+        Where the file is saved.
+    previous
+        The recorded requests of the answers that the file keeps.
+    visibility_sha256
+        The rules that decided what the model could see, for a survey or a page.
+
+    Returns
+    -------
+    list[ProducerRecord | ReviewRecord]
+        The records, in the order of the file's answers.
+
+    Raises
+    ------
+    OutputError
+        If an answer has no request to prove it.
+    """
+
+    try:
+        # An answer without styles comes in a class of its own. Its file writes them
+        # as null, and the records cover the answer as a later run reads it.
+        written = type(file).model_validate_json(file.model_dump_json())
+        records = _records(
+            completed=completed,
+            label=label,
+            outcomes=_planned_outcomes(written, origin=origin),
+            previous=previous,
+            visibility_sha256=visibility_sha256,
+        )
+        proven = [record for record in records if record is not None]
+        if len(proven) != len(records):
+            raise ValueError("Unproven request.")
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+        raise OutputError(
+            f"Cannot verify the requests for {origin.name}."
+        )._for_display() from None
+    saved = {record.fingerprint for record in proven}
+    for inputs in [
+        inputs for inputs, item in completed.items() if item.fingerprint in saved
+    ]:
+        del completed[inputs]
+    return proven
+
+
+def matching_document_review[ReviewT: _Attempted](
     *,
     check_retries: int,
-    checks: Sequence[_RecordedCheck],
-    exhausted_strict: list[str],
-    saved: Sequence[_RecordedCheck],
-) -> list[_RecordedCheck] | None:
-    """Label a producer's failures if its record covers every strict one."""
+    original: _Reviewable[ReviewT],
+    prompt: Callable[[bool], str],
+    sources: Mapping[str, Submission[_Reviewable[ReviewT]]],
+) -> tuple[str | None, ReviewT | None]:
+    """Match a review in the form of the document that the reviewer saw.
 
-    if not _covered(
+    Prefer the review saved with this answer. A producer that falls back to
+    text can repeat a submission whose reviewer saw the PDF, or vice versa.
+    ``prompt`` hashes today's review request with the PDF or, given ``True``,
+    with the document's text.
+
+    Parameters
+    ----------
+    check_retries
+        How many times the reviewer could answer again.
+    original
+        The answer file in use.
+    prompt
+        Hashes today's review request.
+    sources
+        The saved answer files by fingerprint.
+
+    Returns
+    -------
+    tuple[str | None, ReviewT | None]
+        The fingerprint of the file that holds the review, and the review. Both are
+        ``None`` when no review matches.
+    """
+
+    prepared = cache(prompt)
+    found = matching_review(
+        answer=original.answer,
+        check_retries=check_retries,
+        matches=lambda record, _review: record.repeats(
+            prompt_sha256=prepared(record.evidence.pdf_sha256 is None)
+        ),
+        sources=(
+            (key, sources[key].reviewer, sources[key].file.verification)
+            for key in sorted(sources, key=lambda key: key != original.fingerprint)
+        ),
+    )
+    return (None, None) if found is None else found
+
+
+def matching_producer(
+    record: ReviewRecord | None,
+    *,
+    parts: Sequence[PromptImage | PromptText] = (),
+    prompt_sha256: str,
+) -> ProducerRecord | None:
+    """Return a producer's record if the step would still send the same request.
+
+    Parameters
+    ----------
+    record
+        The saved record, if there is one.
+    parts
+        The page images and texts that the request would carry.
+    prompt_sha256
+        The hash of today's request.
+
+    Returns
+    -------
+    ProducerRecord | None
+        The record, or ``None`` when the request must be sent again.
+    """
+
+    if isinstance(record, ProducerRecord) and record.repeats(
+        parts=parts, prompt_sha256=prompt_sha256
+    ):
+        return record
+    return None
+
+
+def matching_review[SourceT, ReviewT: _Attempted](
+    *,
+    answer: BaseModel,
+    check_retries: int,
+    matches: Callable[[ReviewRecord, ReviewT], bool],
+    sources: Iterable[tuple[SourceT, ReviewRecord | None, ReviewT | None]],
+) -> tuple[SourceT, ReviewT] | None:
+    """Find a proven review of exactly this answer.
+
+    Parameters
+    ----------
+    answer
+        The answer that the reviewer must have been shown.
+    check_retries
+        The retry allowance for the review.
+    matches
+        Whether the step would still send the recorded request. It is called
+        only for a review of this answer, since it can prepare a long prompt.
+    sources
+        Where each saved review comes from, with its record, in order of
+        preference.
+
+    Returns
+    -------
+    tuple[SourceT, ReviewT] | None
+        The first match and where it comes from.
+    """
+
+    proposal = outcome_hash(answer)
+    for source, record, review in sources:
+        if (
+            record is not None
+            and review is not None
+            and record.proposal_sha256 == proposal
+            and type(review.attempts) is int
+            and 1 <= review.attempts <= check_retries + 1
+            and matches(record, review)
+        ):
+            return source, review
+    return None
+
+
+def prove_requests[FileT: _Recorded](
+    saved: _RecordedFile[FileT] | None,
+    *,
+    label: str | None = None,
+    visibility_sha256: str | None = None,
+) -> Submission[FileT] | None:
+    """Check the recorded request behind every answer in a saved file.
+
+    Parameters
+    ----------
+    saved
+        The file, or None when there is none.
+    label
+        What the step would call the unit that it asked about.
+    visibility_sha256
+        The rules that decide what the model can see, for a survey or a page.
+
+    Returns
+    -------
+    Submission[FileT] | None
+        The file with its proven records, or None when nothing about it can be used.
+    """
+
+    if saved is None:
+        return None
+    try:
+        records = _records(
+            completed=None,
+            label=label,
+            outcomes=_planned_outcomes(saved.model, origin=saved.origin),
+            previous=saved.requests,
+            visibility_sha256=visibility_sha256,
+        )
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+        return None
+    return Submission(file=saved.model, records=records)
+
+
+def retained_checks(
+    *,
+    check_retries: int,
+    checks: Sequence[RecordedCheck],
+    exhausted_strict: list[str],
+    saved: Sequence[RecordedCheck],
+) -> list[RecordedCheck] | None:
+    """Label a producer's failures if its record covers every strict one.
+
+    Parameters
+    ----------
+    check_retries
+        How many times the producer could answer again.
+    checks
+        The current checks of the producer's answer.
+    exhausted_strict
+        The digests of the strict failures left when the retries ran out.
+    saved
+        The checks saved with the answer.
+
+    Returns
+    -------
+    list[RecordedCheck] | None
+        The checks with each failure's reason, or ``None`` when a strict failure is not
+        on record.
+    """
+
+    if not covers_failures(
         exhausted_strict=exhausted_strict,
         failures={check.name: check.failures for check in checks},
     ):
@@ -487,22 +655,41 @@ def _retained_checks(
     )
 
 
-def _reviewed_answer[AnswerT](
+def reviewed_answer[AnswerT](
     *,
-    check: _Checks[AnswerT],
+    check: CorrectionChecks[AnswerT],
     check_retries: int,
     eligible: bool,
     names: tuple[str, ...],
-    review: _Verification[AnswerT],
-) -> tuple[_Verification[AnswerT], _Selection[AnswerT] | None]:
-    """Recheck the complete correction and keep findings only on retained work."""
+    review: RecordedReview[AnswerT],
+) -> tuple[RecordedReview[AnswerT], _Selection[AnswerT] | None]:
+    """Check a reviewer's correction and say whether to use it.
+
+    Parameters
+    ----------
+    check
+        Runs the current checks on a correction.
+    check_retries
+        How many times the reviewer could answer again.
+    eligible
+        Whether the original answer can be kept, so the correction's failures are saved.
+    names
+        The checks that must be present, in order.
+    review
+        The saved review.
+
+    Returns
+    -------
+    tuple[RecordedReview[AnswerT], _Selection[AnswerT] | None]
+        The review as it applies now, and the correction if it passes every check.
+    """
 
     correction = review.verdict.corrected
     if correction is None:
         return review, None
 
     checks = check(answer=correction, attempts=review.attempts)
-    _check_results(attempts=review.attempts, checks=checks, names=names)
+    require_complete_checks(attempts=review.attempts, checks=checks, names=names)
     failed = [result for result in checks if not result.passed]
     if not failed:
         applied = review.model_copy(
@@ -528,14 +715,14 @@ def _reviewed_answer[AnswerT](
     ), None
 
 
-def _select_answer[AnswerT](  # noqa: PLR0913 - one producer and its review
+def select_answer[AnswerT](  # noqa: PLR0913 - one producer and its review
     *,
-    check: _Checks[AnswerT],
+    check: CorrectionChecks[AnswerT],
     check_retries: int,
-    checks: Sequence[_RecordedCheck],
+    checks: Sequence[RecordedCheck],
     exhausted_strict: list[str],
     original: _Original[AnswerT],
-    review: _Verification[AnswerT] | None,
+    review: RecordedReview[AnswerT] | None,
 ) -> _Selection[AnswerT] | None:
     """Select a checked answer before building any dependent result.
 
@@ -572,15 +759,15 @@ def _select_answer[AnswerT](  # noqa: PLR0913 - one producer and its review
     names = tuple(dict.fromkeys(result.name for result in checks))
     if not names:
         raise ValueError("A producer needs its complete set of checks.")
-    _check_results(attempts=original.attempts, checks=checks, names=names)
-    retained = _retained_checks(
+    require_complete_checks(attempts=original.attempts, checks=checks, names=names)
+    retained = retained_checks(
         check_retries=check_retries,
         checks=checks,
         exhausted_strict=exhausted_strict,
         saved=original.checks,
     )
     if review is not None:
-        review, corrected = _reviewed_answer(
+        review, corrected = reviewed_answer(
             check=check,
             check_retries=check_retries,
             eligible=retained is not None,
@@ -599,22 +786,22 @@ def _select_answer[AnswerT](  # noqa: PLR0913 - one producer and its review
     )
 
 
-def _select_file[FileT: _Reviewable](
+def select_file[FileT: _Reviewable](
     *,
-    check: _Checks[Any],
+    check: CorrectionChecks[Any],
     check_retries: int,
     exhausted_strict: list[str],
     original: FileT,
-    review: _Verification[Any] | None,
+    review: RecordedReview[Any] | None,
 ) -> FileT | None:
     """Select a file's answer, keeping the producer's checks beside a correction.
 
-    The parameters are those of `_select_answer`, with the current checks in the
+    The parameters are those of `select_answer`, with the current checks in the
     file. The returned file holds the review as it applies now, or is ``None`` when
     the producer must be asked again.
     """
 
-    selected = _select_answer(
+    selected = select_answer(
         check=check,
         check_retries=check_retries,
         checks=original.checks,
@@ -629,118 +816,3 @@ def _select_file[FileT: _Reviewable](
     if kept is None or not kept.correction_applied:
         update["checks"] = list(selected.checks)
     return original.model_copy(update=update)
-
-
-def _transport(*, evidence: _Evidence, inputs: _RequestInputs) -> str | None:
-    """Compare the actual attachment, including its cut boundaries."""
-
-    if evidence.transport is None or evidence.pdf_sha256 is None:
-        return None
-    return _pdf_evidence(
-        bounds=inputs.bounds,
-        pdf_sha256=evidence.pdf_sha256,
-        source_sha256=inputs.pdf_sha256,
-        transport=evidence.transport,
-    ).compatibility
-
-
-def issue_requests(  # noqa: PLR0913 - a file's answers and what proves them
-    file: _Recorded,
-    *,
-    completed: MutableMapping[_RequestInputs, _Completed],
-    label: str | None = None,
-    origin: _Origin,
-    previous: Sequence[_Review] = (),
-    visibility_sha256: str | None = None,
-) -> list[_Producer | _Review]:
-    """Record the requests behind every answer in a file that is about to be saved.
-
-    Parameters
-    ----------
-    file
-        The file's new contents.
-    completed
-        The answers that the step received and has not saved yet. Those that this
-        file holds are taken out.
-    label
-        What the step calls the unit that it asked about.
-    origin
-        Where the file is saved.
-    previous
-        The recorded requests of the answers that the file keeps.
-    visibility_sha256
-        The rules that decided what the model could see, for a survey or a page.
-
-    Returns
-    -------
-    list[_Producer | _Review]
-        The records, in the order of the file's answers.
-
-    Raises
-    ------
-    OutputError
-        If an answer has no request to prove it.
-    """
-
-    try:
-        # An answer without styles comes in a class of its own. Its file writes them
-        # as null, and the records cover the answer as a later run reads it.
-        written = type(file).model_validate_json(file.model_dump_json())
-        records = _records(
-            completed=completed,
-            label=label,
-            outcomes=_planned_outcomes(written, origin=origin),
-            previous=previous,
-            visibility_sha256=visibility_sha256,
-        )
-        proven = [record for record in records if record is not None]
-        if len(proven) != len(records):
-            raise ValueError("Unproven request.")
-    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
-        raise OutputError(
-            f"Cannot verify the requests for {origin.name}."
-        )._for_display() from None
-    saved = {record.fingerprint for record in proven}
-    for inputs in [
-        inputs for inputs, item in completed.items() if item.fingerprint in saved
-    ]:
-        del completed[inputs]
-    return proven
-
-
-def prove_requests[FileT: _Recorded](
-    saved: _RecordedFile[FileT] | None,
-    *,
-    label: str | None = None,
-    visibility_sha256: str | None = None,
-) -> _Submission[FileT] | None:
-    """Check the recorded request behind every answer in a saved file.
-
-    Parameters
-    ----------
-    saved
-        The file, or None when there is none.
-    label
-        What the step would call the unit that it asked about.
-    visibility_sha256
-        The rules that decide what the model can see, for a survey or a page.
-
-    Returns
-    -------
-    _Submission[FileT] | None
-        The file with its proven records, or None when nothing about it can be used.
-    """
-
-    if saved is None:
-        return None
-    try:
-        records = _records(
-            completed=None,
-            label=label,
-            outcomes=_planned_outcomes(saved.model, origin=saved.origin),
-            previous=saved.requests,
-            visibility_sha256=visibility_sha256,
-        )
-    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
-        return None
-    return _Submission(file=saved.model, records=records)

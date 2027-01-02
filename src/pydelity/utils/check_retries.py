@@ -34,7 +34,7 @@ import re
 from collections import Counter, deque
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, Protocol, Self
+from typing import Any, Literal, Protocol, Self
 
 # Third Party Library
 from loguru import logger
@@ -45,13 +45,9 @@ from pydantic_ai import AgentRunResult, RunContext
 from pydelity.review import CheckFailure, IssueName, LeftBecause
 from pydelity.utils.fingerprints import fingerprint
 
-if TYPE_CHECKING:
-    # Package Library
-    from pydelity.extracting.schemas import PageVerification
-    from pydelity.surveying.schemas import SurveyVerification
-
 # Only structured evidence identifies a failure. Extra descriptions and
-# diagnostic values may change when a check is run again.
+# diagnostic values may change when a check is run again. Add each new key that tells
+# failures apart, or a new strict failure can pass as one the model already kept.
 _FAILURE_DETAILS = frozenset(
     {
         "artifacts",
@@ -147,80 +143,12 @@ class _Disposition(Protocol):
         """Whether the review replaced the original."""
 
 
-class _RecordedCheck(_Checked, Protocol):
-    """A check saved with an original or a selected answer."""
+class _Verdict[AnswerT](Protocol):
+    """A verifier can propose a complete replacement."""
 
     @property
-    def attempts(self) -> int:
-        """The number of answers from the model that supplied this one."""
-
-    def model_copy(self, *, update: dict[str, object]) -> Self:
-        """Copy the check with the current findings."""
-
-    @property
-    def passed(self) -> bool:
-        """Whether the check found no failures."""
-
-
-def _check_results(
-    *,
-    attempts: int,
-    checks: Sequence[_RecordedCheck],
-    names: tuple[str, ...],
-    retries: int | None = None,
-) -> None:
-    """Require a complete set of checks for one answer.
-
-    Only an original has a producer retry limit. A joined survey can cover
-    several calls and a selected answer can come from a correction.
-    """
-
-    if tuple(check.name for check in checks) != names:
-        raise ValueError("The answer needs each check once in order.")
-    if any(
-        check.attempts != attempts or check.passed == bool(check.failures)
-        for check in checks
-    ):
-        raise ValueError("The check results disagree with the answer.")
-    if retries is None:
-        return
-
-    if not 1 <= attempts <= retries + 1:
-        raise ValueError("The original attempt count is outside its retry limit.")
-    for check in checks:
-        for failure in check.failures:
-            if failure.left_because == "model_kept":
-                if failure.strict or attempts == 1:
-                    raise ValueError("Only a repeated non-strict failure can be kept.")
-            elif failure.left_because != "retries_ran_out" or attempts != retries + 1:
-                raise ValueError("The original failure needs a valid retry decision.")
-
-
-def _covered[NameT: str](
-    *, exhausted_strict: Sequence[str], failures: Mapping[NameT, Sequence[CheckFailure]]
-) -> bool:
-    """Require a separate live occurrence for each current strict failure."""
-
-    return Counter(_strict_digests(failures)) <= Counter(exhausted_strict)
-
-
-def _kept_attempts(
-    *,
-    attempts: int,
-    retries: int,
-    verification: "PageVerification | SurveyVerification | None",
-) -> int:
-    """Return the attempt count of the model that supplied the selected answer."""
-
-    if verification is None:
-        return attempts
-    if not 1 <= verification.attempts <= retries + 1:
-        raise ValueError("The review attempt count is outside its retry limit.")
-    if verification.correction_applied:
-        if verification.verdict.corrected is None or verification.correction_failures:
-            raise ValueError("An applied correction needs a complete passing answer.")
-        return verification.attempts
-    return attempts
+    def corrected(self) -> AnswerT | None:
+        """The proposed answer when present."""
 
 
 def _key(name: str, failure: CheckFailure) -> _Key:
@@ -299,25 +227,25 @@ def _strict_digests[NameT: str](
     )
 
 
-def _valid_exhaustion(
-    *, attempts: int, check_retries: int, exhausted_strict: list[str]
+def covers_failures[NameT: str](
+    *, exhausted_strict: Sequence[str], failures: Mapping[NameT, Sequence[CheckFailure]]
 ) -> bool:
-    """Check a matched producer's terminal record before considering its review.
+    """Tell whether each strict failure is on the producer's record.
 
-    An explicit empty list records that the producer exhausted no strict failures.
+    Parameters
+    ----------
+    exhausted_strict
+        The digests of the strict failures left when the retries ran out.
+    failures
+        The current failures of each check.
+
+    Returns
+    -------
+    bool
+        Whether the record has a separate entry for each strict failure.
     """
 
-    if type(attempts) is not int or type(check_retries) is not int:
-        return False
-    limit = check_retries + 1
-    if not 1 <= attempts <= limit or not isinstance(exhausted_strict, list):
-        return False
-    if not exhausted_strict:
-        return True
-    return attempts == limit and all(
-        isinstance(digest, str) and re.fullmatch("sha256:[0-9a-f]{64}", digest)
-        for digest in exhausted_strict
-    )
+    return Counter(_strict_digests(failures)) <= Counter(exhausted_strict)
 
 
 def failure_groups[NameT: str](
@@ -379,6 +307,83 @@ def failure_groups[NameT: str](
             "answer again as it was:\n" + "\n".join(other)
         )
     return "\n".join(groups)
+
+
+class RecordedCheck(_Checked, Protocol):
+    """A check saved with an original or a selected answer."""
+
+    @property
+    def attempts(self) -> int:
+        """The number of answers from the model that supplied this one."""
+
+    def model_copy(self, *, update: dict[str, object]) -> Self:
+        """Copy the check with the current findings."""
+
+    @property
+    def passed(self) -> bool:
+        """Whether the check found no failures."""
+
+
+class RecordedReview[AnswerT](Protocol):
+    """The recorded review, including its own retry decisions."""
+
+    @property
+    def attempts(self) -> int:
+        """How many attempts the reviewer used."""
+
+    @property
+    def correction_applied(self) -> bool:
+        """Whether the selected result uses the correction."""
+
+    @property
+    def correction_failures(self) -> Sequence[RecordedCheck]:
+        """The checks that failed on the correction."""
+
+    @property
+    def verdict(self) -> _Verdict[AnswerT]:
+        """The verdict that belongs to the reviewed proposal."""
+
+    def model_copy(self, *, update: dict[str, object]) -> Self:
+        """Keep the verdict while updating its local disposition."""
+
+
+def kept_attempts(
+    *,
+    attempts: int,
+    retries: int,
+    verification: RecordedReview[Any] | None,
+) -> int:
+    """Return the attempt count of the model that supplied the selected answer.
+
+    Parameters
+    ----------
+    attempts
+        How many answers the producer gave.
+    retries
+        How many times each model could answer again.
+    verification
+        The saved review, if there is one.
+
+    Returns
+    -------
+    int
+        The reviewer's count if its correction was applied, or else the producer's.
+
+    Raises
+    ------
+    ValueError
+        If the review's count or its applied correction cannot be right.
+    """
+
+    if verification is None:
+        return attempts
+    if not 1 <= verification.attempts <= retries + 1:
+        raise ValueError("The review attempt count is outside its retry limit.")
+    if verification.correction_applied:
+        if verification.verdict.corrected is None or verification.correction_failures:
+            raise ValueError("An applied correction needs a complete passing answer.")
+        return verification.attempts
+    return attempts
 
 
 def mark_kept[NameT: str](
@@ -459,6 +464,56 @@ def mark_kept[NameT: str](
     return marked
 
 
+def require_complete_checks(
+    *,
+    attempts: int,
+    checks: Sequence[RecordedCheck],
+    names: tuple[str, ...],
+    retries: int | None = None,
+) -> None:
+    """Require a complete set of checks for one answer.
+
+    Only an original has a producer retry limit. A joined survey can cover
+    several calls and a selected answer can come from a correction.
+
+    Parameters
+    ----------
+    attempts
+        How many answers the model gave.
+    checks
+        The saved checks.
+    names
+        The checks that must be present, in order.
+    retries
+        How many times the producer could answer again, for an original answer.
+
+    Raises
+    ------
+    ValueError
+        If a check is missing, or its result or attempt count cannot be right.
+    """
+
+    if tuple(check.name for check in checks) != names:
+        raise ValueError("The answer needs each check once in order.")
+    if any(
+        check.attempts != attempts or check.passed == bool(check.failures)
+        for check in checks
+    ):
+        raise ValueError("The check results disagree with the answer.")
+    if retries is None:
+        return
+
+    if not 1 <= attempts <= retries + 1:
+        raise ValueError("The original attempt count is outside its retry limit.")
+    for check in checks:
+        for failure in check.failures:
+            if failure.left_because == "model_kept":
+                if failure.strict or attempts == 1:
+                    raise ValueError("Only a repeated non-strict failure can be kept.")
+            elif failure.left_because != "retries_ran_out" or attempts != retries + 1:
+                raise ValueError("The original failure needs a valid retry decision.")
+
+
 @dataclass(frozen=True)
 class Ruling[NameT: str]:
     """What the rule decided about one answer.
@@ -512,44 +567,6 @@ class RetryRule[NameT: str]:
         self._before: set[_Key] = set()
         self._kept: dict[NameT, list[CheckFailure]] | None = None
         self._run_id: str | None = None
-
-    def _exhausted_strict[OutputT](
-        self, *, check_retries: int, result: AgentRunResult[OutputT]
-    ) -> list[str]:
-        """Return the strict failures the producer kept at its retry limit.
-
-        Only the successful run that produced the checked original can supply
-        this evidence. Format retries count even though they skip the validator.
-
-        Parameters
-        ----------
-        check_retries
-            The retry allowance of this invocation.
-        result
-            The completed producer run.
-
-        Returns
-        -------
-        list[str]
-            One digest per strict occurrence, empty for a pass or an early stop.
-
-        Raises
-        ------
-        RuntimeError
-            If the run, attempt count or retry limit disagrees with the decision.
-        """
-
-        attempt = self._attempt
-        if (
-            attempt is None
-            or self._run_id != result.run_id
-            or attempt.retries != check_retries
-            or attempt.number != result.usage.requests
-            or not 1 <= attempt.number <= check_retries + 1
-            or attempt.last != (attempt.number == check_retries + 1)
-        ):
-            raise RuntimeError("The producer run does not match its retry decision.")
-        return _strict_digests(self.kept) if attempt.last else []
 
     @property
     def kept(self) -> dict[NameT, list[CheckFailure]]:
@@ -635,6 +652,44 @@ class RetryRule[NameT: str]:
             where=f"{location.group()}, " if location else "",
         )
         return ruling
+
+    def exhausted_strict[OutputT](
+        self, *, check_retries: int, result: AgentRunResult[OutputT]
+    ) -> list[str]:
+        """Return the strict failures the producer kept at its retry limit.
+
+        Only the successful run that produced the checked original can supply
+        this evidence. Format retries count even though they skip the validator.
+
+        Parameters
+        ----------
+        check_retries
+            The retry allowance of this invocation.
+        result
+            The completed producer run.
+
+        Returns
+        -------
+        list[str]
+            One digest per strict occurrence, empty for a pass or an early stop.
+
+        Raises
+        ------
+        RuntimeError
+            If the run, attempt count or retry limit disagrees with the decision.
+        """
+
+        attempt = self._attempt
+        if (
+            attempt is None
+            or self._run_id != result.run_id
+            or attempt.retries != check_retries
+            or attempt.number != result.usage.requests
+            or not 1 <= attempt.number <= check_retries + 1
+            or attempt.last != (attempt.number == check_retries + 1)
+        ):
+            raise RuntimeError("The producer run does not match its retry decision.")
+        return _strict_digests(self.kept) if attempt.last else []
 
     def judge(
         self, failures: Mapping[NameT, Sequence[CheckFailure]], *, last_attempt: bool

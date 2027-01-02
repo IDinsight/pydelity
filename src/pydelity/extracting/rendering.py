@@ -38,15 +38,15 @@ from pydelity.extracting.replay import replay
 from pydelity.extracting.schemas import RenderingSettings, Supplement
 from pydelity.providers.profiles import PROFILES
 from pydelity.surveying.schemas import Angle
-from pydelity.utils.coroutines import _wait_for_worker
-from pydelity.utils.fingerprints import _ImagePart, fingerprint
+from pydelity.utils.coroutines import wait_for_worker
+from pydelity.utils.fingerprints import PromptImage, fingerprint
 from pydelity.utils.pdf import (
-    _quiet_pdf_messages,
-    _read_snapshot,
-    _Snapshot,
-    _snapshot_sha256,
+    PdfSnapshot,
+    quiet_pdf_messages,
+    read_snapshot,
+    snapshot_digest,
 )
-from pydelity.utils.visibility import PageMeasurements, _visibility_sha256
+from pydelity.utils.visibility import PageMeasurements, visibility_sha256
 
 # PDF points per inch.
 _POINTS_PER_INCH = 72
@@ -69,17 +69,6 @@ PAGE_RENDER_VERSION = 1
 RENDERING_SETTINGS = RenderingSettings(
     crop_dpi=200, crop_margin_pt=12, jpeg_quality=90, max_dpi=300
 )
-
-
-@dataclass(frozen=True, kw_only=True)
-class _PageView:
-    """Say where a rendered view came from, with the hash of its JPEG."""
-
-    kind: Literal["visible", "supplement", "sheet"]
-    page_index: int
-    pdf_sha256: str
-    rotation: Angle
-    sha256: str
 
 
 def _clamp(value: float, *, high: float, low: float) -> float:
@@ -121,13 +110,13 @@ def _describe_supplement(
     except Exception:
         # The ordinary render has its own error path. Retry this one on resume.
         image, status = None, "failed"
-    if image is None or image._view is None:
+    if image is None or image.view is None:
         return Supplement(
             status=status, sha256=None, height_px=None, width_px=None
         ), None
     return Supplement(
         status="present",
-        sha256=image._view.sha256,
+        sha256=image.view.sha256,
         height_px=image.height_px,
         width_px=image.width_px,
     ), image
@@ -189,12 +178,6 @@ def _page_settings() -> str:
     )
 
 
-def _page_visibility_sha256() -> str:
-    """Check the measured evidence and ordinary target used on every page."""
-
-    return fingerprint([_visibility_sha256(), PAGE_RENDER_VERSION, _page_settings()])
-
-
 def _render_crop(
     document: pymupdf.Document,
     *,
@@ -235,24 +218,6 @@ def _render_crop(
     matrix = pymupdf.Matrix(zoom, zoom).prerotate(rotation)
     pixmap = page.get_pixmap(alpha=False, clip=clip, matrix=matrix)
     return pixmap.tobytes("png")
-
-
-def _render_sha256(
-    *, kind: str, page_index: int, pdf_sha256: str, rotation: Angle, settings: object
-) -> str:
-    """Bind an image to its source, page, turn and applicable render settings."""
-
-    return fingerprint(
-        {
-            "kind": kind,
-            "page_index": page_index,
-            "render_version": PAGE_RENDER_VERSION,
-            "renderer": [pymupdf.VersionBind, pymupdf.VersionFitz],
-            "rotation": rotation,
-            "settings": settings,
-            "snapshot_sha256": _snapshot_sha256(pdf_sha256),
-        }
-    )
 
 
 def _render_upright(
@@ -419,6 +384,17 @@ def _upright_zoom(*, height_pt: float, rotation: Angle, width_pt: float) -> floa
     return low
 
 
+@dataclass(frozen=True, kw_only=True)
+class PageView:
+    """Say where a rendered view came from, with the hash of its JPEG."""
+
+    kind: Literal["visible", "supplement", "sheet"]
+    page_index: int
+    pdf_sha256: str
+    rotation: Angle
+    sha256: str
+
+
 @dataclass(frozen=True)
 class UprightImage:
     """A page image turned upright, as sent to the models.
@@ -433,13 +409,15 @@ class UprightImage:
         Its height in pixels.
     width_px
         Its width in pixels.
+    view
+        Where the image came from, or ``None`` for one without a page.
     """
 
     data: bytes = field(repr=False)
     dpi: float
     height_px: int
     width_px: int
-    _view: _PageView | None = field(default=None, repr=False)
+    view: PageView | None = field(default=None, repr=False)
 
     def _bound(
         self,
@@ -451,33 +429,33 @@ class UprightImage:
     ) -> Self:
         """Record the view on the worker immediately after encoding it."""
 
-        view = _PageView(
+        view = PageView(
             kind=kind,
             page_index=page_index,
             pdf_sha256=pdf_sha256,
             rotation=rotation,
             sha256=hashlib.sha256(self.data).hexdigest(),
         )
-        return replace(self, _view=view)
+        return replace(self, view=view)
 
-    def _identity(self) -> _ImagePart:
+    def identity(self) -> PromptImage:
         """Describe the image as saved answers and prompts record it."""
 
-        view = self._view
+        view = self.view
         if view is None:
             raise ValueError("Expected an image rendered from the opened PDF.")
-        return _ImagePart(
+        return PromptImage(
             height_px=self.height_px,
             kind=view.kind,
             sha256=f"sha256:{view.sha256}",
             width_px=self.width_px,
         )
 
-    def _marked(self, data: bytes) -> Self:
+    def marked(self, data: bytes) -> Self:
         """Keep marked copies distinct from both clean and supplementary views."""
 
         marked = replace(self, data=data)
-        view = self._view
+        view = self.view
         if view is None:
             return marked
         if view.kind != "visible":
@@ -526,7 +504,7 @@ class PdfWorker:
         path: Path,
         *,
         recover_obscured: bool = False,
-        source: _Snapshot | None = None,
+        source: PdfSnapshot | None = None,
     ) -> None:
         """Hold the PDF until the block starts."""
 
@@ -582,7 +560,7 @@ class PdfWorker:
 
         await self._finish()
 
-    @_quiet_pdf_messages
+    @quiet_pdf_messages
     def _close(self) -> None:
         """Release the handle on the thread that opened it."""
 
@@ -600,25 +578,17 @@ class PdfWorker:
         try:
             loop = asyncio.get_running_loop()
             closing = loop.run_in_executor(executor=self._executor, func=self._close)
-            await _wait_for_worker(closing)
+            await wait_for_worker(closing)
         finally:
             self._executor.shutdown(wait=False)
 
-    @_quiet_pdf_messages
+    @quiet_pdf_messages
     def _open(self) -> None:
         """Open a handle on the worker's thread, without reading a given PDF again."""
 
         if self._source is None:
-            self._source = _read_snapshot(self._path)
-        self._document = self._source._open()
-
-    @property
-    def _snapshot(self) -> _Snapshot:
-        """Return the immutable bytes and identity while the worker is open."""
-
-        if self._source is None:
-            raise RuntimeError("PdfWorker is used outside its async with block")
-        return self._source
+            self._source = read_snapshot(self._path)
+        self._document = self._source.open()
 
     async def call[ResultT](
         self, function: Callable[[pymupdf.Document], ResultT]
@@ -647,7 +617,7 @@ class PdfWorker:
             raise RuntimeError("PdfWorker is used outside its async with block")
         loop = asyncio.get_running_loop()
 
-        @_quiet_pdf_messages
+        @quiet_pdf_messages
         def invoke() -> ResultT:
             """Run the operation with the worker's open PDF."""
 
@@ -711,7 +681,7 @@ class PdfWorker:
                 self._images[view] = image._bound(
                     kind="visible",
                     page_index=page_index,
-                    pdf_sha256=self._snapshot.sha256,
+                    pdf_sha256=self.snapshot.sha256,
                     rotation=rotation,
                 )
             return self._images[view]
@@ -738,6 +708,14 @@ class PdfWorker:
 
         await self.call(release)
 
+    @property
+    def snapshot(self) -> PdfSnapshot:
+        """Return the immutable bytes and identity while the worker is open."""
+
+        if self._source is None:
+            raise RuntimeError("PdfWorker is used outside its async with block")
+        return self._source
+
     async def supplement(
         self, *, page_index: int, rotation: Angle
     ) -> tuple[Supplement, UprightImage | None]:
@@ -754,7 +732,7 @@ class PdfWorker:
                 self._supplements[view] = _describe_supplement(
                     document,
                     page_index=page_index,
-                    pdf_sha256=self._snapshot.sha256,
+                    pdf_sha256=self.snapshot.sha256,
                     rotation=rotation,
                 )
             return self._supplements[view]
@@ -802,6 +780,18 @@ def grid_box_to_points(
     return [round(min(xs), 2), round(min(ys), 2), round(max(xs), 2), round(max(ys), 2)]
 
 
+def page_visibility_sha256() -> str:
+    """Identify the rules that decide what a page's image and text show.
+
+    Returns
+    -------
+    str
+        The digest, which changes when the rules or the image settings do.
+    """
+
+    return fingerprint([visibility_sha256(), PAGE_RENDER_VERSION, _page_settings()])
+
+
 def points_box_to_grid(
     box_pt: Sequence[float], *, height_pt: float, rotation: Angle, width_pt: float
 ) -> list[int]:
@@ -840,3 +830,40 @@ def points_box_to_grid(
     us = [round(_clamp(u * GRID, high=GRID, low=0)) for u, _ in corners]
     vs = [round(_clamp(v * GRID, high=GRID, low=0)) for _, v in corners]
     return [min(us), min(vs), max(us), max(vs)]
+
+
+def render_sha256(
+    *, kind: str, page_index: int, pdf_sha256: str, rotation: Angle, settings: object
+) -> str:
+    """Identify how a page image or crop was made.
+
+    Parameters
+    ----------
+    kind
+        What the image shows, such as ``visible``.
+    page_index
+        The page's 0-based index.
+    pdf_sha256
+        The PDF's SHA-256 digest.
+    rotation
+        How far the page was turned to make it upright.
+    settings
+        The settings for this kind of image.
+
+    Returns
+    -------
+    str
+        The digest of the source, the place and the settings.
+    """
+
+    return fingerprint(
+        {
+            "kind": kind,
+            "page_index": page_index,
+            "render_version": PAGE_RENDER_VERSION,
+            "renderer": [pymupdf.VersionBind, pymupdf.VersionFitz],
+            "rotation": rotation,
+            "settings": settings,
+            "snapshot_sha256": snapshot_digest(pdf_sha256),
+        }
+    )

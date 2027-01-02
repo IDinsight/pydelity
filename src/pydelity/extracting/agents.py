@@ -32,11 +32,11 @@ from pydelity.extracting.schemas import (
     TextOnlyPageAnswer,
     TextOnlyVerifierVerdict,
     VerifierVerdict,
-    _figure_decoder,
+    figure_decoder,
 )
 from pydelity.extracting.text_layer import PageText
 from pydelity.extracting.validators import retry_message, run_checks
-from pydelity.providers.factory import _agent
+from pydelity.providers.factory import create_agent
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.review import ExtractionCheckName
 from pydelity.utils.check_retries import RetryRule, failure_groups
@@ -66,9 +66,9 @@ class _FigureCoordinates(AbstractCapability[None]):
         if ctx.partial_output or not isinstance(output, str):
             return await handler(output)
         value = await handler(output)
-        rules = _figure_decoder(value)
+        rules = figure_decoder(value)
         if rules is not None:
-            self._model._decoded(ctx=ctx, decoder_sha256=rules, outcome=value)
+            self._model.decoded(ctx=ctx, decoder_sha256=rules, outcome=value)
         return value
 
 
@@ -125,7 +125,7 @@ def create_extraction_agent(  # noqa: PLR0913 - the model, its checks and its re
         The agent, to be run once.
     """
 
-    agent: Agent[None, PageAnswer] = _agent(
+    agent: Agent[None, PageAnswer] = create_agent(
         capabilities=[_FigureCoordinates(model)],
         check_retries=check_retries,
         instructions=instructions,
@@ -211,7 +211,7 @@ def create_verifier_agent(  # noqa: PLR0913 - the model, its checks and its retr
         The agent, to be run once.
     """
 
-    agent: Agent[None, VerifierVerdict] = _agent(
+    agent: Agent[None, VerifierVerdict] = create_agent(
         capabilities=[_FigureCoordinates(model)],
         check_retries=check_retries,
         instructions=instructions,

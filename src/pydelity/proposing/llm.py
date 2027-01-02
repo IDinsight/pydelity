@@ -142,14 +142,11 @@ class SchemaRequest(DocumentRequest):
     pack: EvidencePack
     recover_obscured: bool
 
-    def _inputs(self, *, as_text: bool) -> ProposalInputs:
-        """Leave only the PDF out of the text form, which carries the same text."""
+    @abstractmethod
+    def _prompts(self, *, as_text: bool, instructions: str | None) -> PromptPair:
+        """Write one form of the request for its own agent."""
 
-        if as_text:
-            return self.inputs.model_copy(update={"pdf_sha256": None})
-        return self.inputs
-
-    def _messages(self, *, as_text: bool, review: str | None) -> tuple[str, list[str]]:
+    def messages(self, *, as_text: bool, review: str | None) -> tuple[str, list[str]]:
         """Give the verifier the rules of the answer, then the review instructions.
 
         The user's instructions appear once, at the end, for either agent.
@@ -164,17 +161,6 @@ class SchemaRequest(DocumentRequest):
             instructions=given, rules=pair.system_message
         )
         return instructions, [pair.user_message, review]
-
-    @abstractmethod
-    def _prompts(self, *, as_text: bool, instructions: str | None) -> PromptPair:
-        """Write one form of the request for its own agent."""
-
-    def _results(
-        self, failures: Mapping[SchemaCheckName, list[CheckFailure]], *, attempts: int
-    ) -> list[SchemaCheckResult]:
-        """Record each check's result on the answer."""
-
-        return check_results(failures, attempts=attempts)
 
     @property
     def needed(self) -> bool:
@@ -193,6 +179,20 @@ class SchemaRequest(DocumentRequest):
         """The PDF's digest."""
 
         return self.document.pdf_sha256
+
+    def request_inputs(self, *, as_text: bool) -> ProposalInputs:
+        """Leave only the PDF out of the text form, which carries the same text."""
+
+        if as_text:
+            return self.inputs.model_copy(update={"pdf_sha256": None})
+        return self.inputs
+
+    def results(
+        self, failures: Mapping[SchemaCheckName, list[CheckFailure]], *, attempts: int
+    ) -> list[SchemaCheckResult]:
+        """Record each check's result on the answer."""
+
+        return check_results(failures, attempts=attempts)
 
 
 @dataclass(frozen=True)
@@ -215,13 +215,6 @@ class MappingRequest(SchemaRequest):
 
     schema: Mapping[str, JsonValue]
 
-    def _checks(
-        self, answer: MappingAnswer, *, correction: bool = False
-    ) -> dict[SchemaCheckName, list[CheckFailure]]:
-        """Check a mapping against the document and the schema it fills."""
-
-        return run_mapping_checks(answer, document=self.document, schema=self.schema)
-
     def _prompts(self, *, as_text: bool, instructions: str | None) -> PromptPair:
         """Write one form of the request for the mapper."""
 
@@ -231,6 +224,13 @@ class MappingRequest(SchemaRequest):
             pack=self.pack,
             schema=self.schema,
         )
+
+    def checks(
+        self, answer: MappingAnswer, *, correction: bool = False
+    ) -> dict[SchemaCheckName, list[CheckFailure]]:
+        """Check a mapping against the document and the schema it fills."""
+
+        return run_mapping_checks(answer, document=self.document, schema=self.schema)
 
     @property
     def needed(self) -> bool:
@@ -251,20 +251,20 @@ class ProposalRequest(SchemaRequest):
     verdict_type = ProposalVerifierVerdict
     verification_type = PdfAnswerVerification[ProposalVerifierVerdict]
 
-    def _checks(
-        self, answer: ProposalAnswer, *, correction: bool = False
-    ) -> dict[SchemaCheckName, list[CheckFailure]]:
-        """Check a proposal against the document and its printed texts."""
-
-        check = _correction_failures if correction else run_proposal_checks
-        return check(answer, document=self.document, printed=self.pack.printed)
-
     def _prompts(self, *, as_text: bool, instructions: str | None) -> PromptPair:
         """Write one form of the request for the proposer."""
 
         return proposal_request(
             as_text=as_text, instructions=instructions, pack=self.pack
         )
+
+    def checks(
+        self, answer: ProposalAnswer, *, correction: bool = False
+    ) -> dict[SchemaCheckName, list[CheckFailure]]:
+        """Check a proposal against the document and its printed texts."""
+
+        check = _correction_failures if correction else run_proposal_checks
+        return check(answer, document=self.document, printed=self.pack.printed)
 
 
 async def ask_mapper(
@@ -281,7 +281,7 @@ async def ask_mapper(
         request,
         config=config,
         create=partial(
-            create_schema_agent, MappingAnswer, agent=MAPPER, checks=request._checks
+            create_schema_agent, MappingAnswer, agent=MAPPER, checks=request.checks
         ),
         model=model,
         on_attached=on_attached,
@@ -303,7 +303,7 @@ async def ask_proposer(
         request,
         config=config,
         create=partial(
-            create_schema_agent, ProposalAnswer, agent=PROPOSER, checks=request._checks
+            create_schema_agent, ProposalAnswer, agent=PROPOSER, checks=request.checks
         ),
         model=model,
         on_attached=on_attached,

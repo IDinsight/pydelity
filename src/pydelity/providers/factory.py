@@ -60,12 +60,12 @@ from pydelity.config.schemas import (
 from pydelity.providers.ledger_model import LedgerContext, LedgerModel
 from pydelity.providers.profiles import (
     OPENAI_STREAM_VERSION,
+    AnswerFormat,
     ModelChoice,
     OutputMode,
-    _AnswerFormat,
 )
 from pydelity.utils.check_retries import RetryRule
-from pydelity.utils.fingerprints import _DecoderProof
+from pydelity.utils.fingerprints import DecoderProof
 
 # Milliseconds in a second, for google-genai's timeout.
 _MS_PER_SECOND = 1_000
@@ -190,36 +190,6 @@ class _ProjectionModel(OpenAIResponsesModel):
         return _ProjectionStream
 
 
-def _agent[OutputT: BaseModel](  # noqa: PLR0913 - the output contract and optional decoder
-    *,
-    capabilities: Sequence[AbstractCapability[None]] = (),
-    check_retries: int,
-    instructions: str,
-    model: LedgerModel,
-    output_type: type[OutputT],
-    retry_rule: RetryRule[Any] | None = None,
-    strict: bool | None = None,
-) -> Agent[None, OutputT]:
-    """Give the agent and the request planner the same answer contract."""
-
-    model._rule = retry_rule
-    model._answer = _AnswerFormat(
-        check_retries=check_retries,
-        instructions=instructions,
-        output_type=output_type,
-        strict=strict,
-    )
-    return Agent(
-        capabilities=capabilities,
-        instructions=instructions,
-        model=model,
-        output_type=structured_output(
-            model=model, output_type=output_type, strict=strict
-        ),
-        retries={"output": check_retries},
-    )
-
-
 async def _close(client: AsyncAnthropic | AsyncOpenAI | Client) -> None:
     """Close a provider's SDK client.
 
@@ -235,24 +205,6 @@ async def _close(client: AsyncAnthropic | AsyncOpenAI | Client) -> None:
         await client.aio.aclose()
         return
     await client.close()
-
-
-def _decoder_proof[OutputT](
-    *, agent: Agent[None, OutputT], result: AgentRunResult[OutputT]
-) -> _DecoderProof | None:
-    """Return evidence only for the final typed output of this agent run."""
-
-    model = agent.model
-    if not isinstance(model, LedgerModel) or model._decoder is None:
-        return None
-    run_id, proof = model._decoder
-    if run_id != result.run_id or not proof._matches(
-        attempts=result.usage.requests,
-        decoder_sha256=proof.decoder_sha256,
-        outcome=result.output,
-    ):
-        return None
-    return proof
 
 
 def _provider_model(
@@ -297,27 +249,6 @@ def _provider_model(
         provider=OpenAIProvider(openai_client=client),
         settings=settings,
     )
-
-
-async def _run_model[OutputT](
-    *, agent: Agent[None, OutputT], content: list[UserContent], streamed: bool
-) -> AgentRunResult[OutputT]:
-    """Bind one initial request before the agent prepares any provider messages."""
-
-    model = agent.model
-    if not isinstance(model, LedgerModel):
-        raise RuntimeError("A model request requires a ledger.")
-    async with model._planned(content=content, streamed=streamed):
-        result = await agent.run(
-            event_stream_handler=ignore_events if streamed else None,
-            user_prompt=content,
-        )
-        model._completed(
-            content=content,
-            decoder=_decoder_proof(agent=agent, result=result),
-            result=result,
-        )
-        return result
 
 
 def _sdk_client(
@@ -424,7 +355,7 @@ async def build_model(
             survey, transport = await run_survey(model=model, ...)
     """
 
-    settings = choice._settings(
+    settings = choice.settings(
         effort=step_settings.effort,
         max_output_tokens=step_settings.max_output_tokens,
         step=context.step,
@@ -444,6 +375,91 @@ async def build_model(
         yield LedgerModel(model, choice=choice, config=config, context=context)
     finally:
         await _close(client)
+
+
+def create_agent[OutputT: BaseModel](  # noqa: PLR0913 - the output contract and optional decoder
+    *,
+    capabilities: Sequence[AbstractCapability[None]] = (),
+    check_retries: int,
+    instructions: str,
+    model: LedgerModel,
+    output_type: type[OutputT],
+    retry_rule: RetryRule[Any] | None = None,
+    strict: bool | None = None,
+) -> Agent[None, OutputT]:
+    """Create an agent, and tell its model what the answers look like.
+
+    Parameters
+    ----------
+    capabilities
+        Extra steps that PydanticAI runs around the request.
+    check_retries
+        How many times the model can answer again after a failed check.
+    instructions
+        The agent's instructions.
+    model
+        The model that the agent asks.
+    output_type
+        The answer's type.
+    retry_rule
+        What decides whether an answer goes back to the model, if anything does.
+    strict
+        Whether the provider must enforce the answer's schema, or ``None`` for its
+        default.
+
+    Returns
+    -------
+    Agent[None, OutputT]
+        The agent.
+    """
+
+    model.rule = retry_rule
+    model.answer = AnswerFormat(
+        check_retries=check_retries,
+        instructions=instructions,
+        output_type=output_type,
+        strict=strict,
+    )
+    return Agent(
+        capabilities=capabilities,
+        instructions=instructions,
+        model=model,
+        output_type=structured_output(
+            model=model, output_type=output_type, strict=strict
+        ),
+        retries={"output": check_retries},
+    )
+
+
+def decoder_proof[OutputT](
+    *, agent: Agent[None, OutputT], result: AgentRunResult[OutputT]
+) -> DecoderProof | None:
+    """Return the record of how the agent's final answer was read.
+
+    Parameters
+    ----------
+    agent
+        The agent that ran.
+    result
+        What the agent returned.
+
+    Returns
+    -------
+    DecoderProof | None
+        The record, or ``None`` when there is none for this result.
+    """
+
+    model = agent.model
+    if not isinstance(model, LedgerModel) or model.decoder is None:
+        return None
+    run_id, proof = model.decoder
+    if run_id != result.run_id or not proof.matches(
+        attempts=result.usage.requests,
+        decoder_sha256=proof.decoder_sha256,
+        outcome=result.output,
+    ):
+        return None
+    return proof
 
 
 async def ignore_events(
@@ -482,9 +498,50 @@ def output_mode(model: LedgerModel) -> OutputMode:
         or the model has no JSON-schema output, otherwise ``native``.
     """
 
-    return model._choice._output_mode(
+    return model.choice.output_mode(
         supports_schema=model.profile.get("supports_json_schema_output", False)
     )
+
+
+async def run_model[OutputT](
+    *, agent: Agent[None, OutputT], content: list[UserContent], streamed: bool
+) -> AgentRunResult[OutputT]:
+    """Run an agent once and record its completed request.
+
+    Parameters
+    ----------
+    agent
+        The agent.
+    content
+        The user message's parts.
+    streamed
+        Whether the answer arrives as a stream.
+
+    Returns
+    -------
+    AgentRunResult[OutputT]
+        What the agent returned.
+
+    Raises
+    ------
+    RuntimeError
+        If the agent's model does not keep a ledger.
+    """
+
+    model = agent.model
+    if not isinstance(model, LedgerModel):
+        raise RuntimeError("A model request requires a ledger.")
+    async with model.planned(content=content, streamed=streamed):
+        result = await agent.run(
+            event_stream_handler=ignore_events if streamed else None,
+            user_prompt=content,
+        )
+        model.record_completed(
+            content=content,
+            decoder=decoder_proof(agent=agent, result=result),
+            result=result,
+        )
+        return result
 
 
 def structured_output[OutputT](

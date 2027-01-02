@@ -40,8 +40,8 @@ from pydelity.extracting.schemas import Neighbor, PageAnswer, PageContext
 from pydelity.review import CheckFailure, ExtractionCheckName, ExtractionHintName
 from pydelity.surveying.schemas import Angle, FormField, ItemKind, ItemRole, Label
 from pydelity.utils.fingerprints import (
-    _PageMessage,
-    _TextPart,
+    PageMessage,
+    PromptText,
     fingerprint,
     prompt_hash,
 )
@@ -337,7 +337,7 @@ SUPPLEMENT = (
 VISIBLE_TARGET = "Displayed target page with visible annotations."
 
 
-type _Section = str | tuple[_TextPart, str | None]
+type _Section = str | tuple[PromptText, str | None]
 
 
 def _form_field_line(field: FormField, context: PageContext) -> str:
@@ -460,12 +460,12 @@ def _listed(found: Iterable[Sequence[CheckFailure]]) -> str:
     return "\n".join(lines) if lines else "none"
 
 
-def _message(sections: list[_Section]) -> _PageMessage:
+def _message(sections: list[_Section]) -> PageMessage:
     """Hash each reproducible section and retain only omitted section digests."""
 
     parts = tuple(item[0] for item in sections if isinstance(item, tuple))
     content = [item if isinstance(item, str) else item[1] for item in sections]
-    return _PageMessage(
+    return PageMessage(
         "\n\n".join(text for text in content if text is not None),
         parts=parts,
         sha256=prompt_hash(
@@ -475,7 +475,7 @@ def _message(sections: list[_Section]) -> _PageMessage:
 
 
 def _page_text(
-    context: PageContext, *, guide: Sequence[str] | _TextPart
+    context: PageContext, *, guide: Sequence[str] | PromptText
 ) -> list[_Section]:
     """Write what is sent about a page with its image, in sections.
 
@@ -521,7 +521,7 @@ def _page_text(
             "Fillable form fields on this page, with the values the PDF stores:\n"
             + "\n".join(_form_field_line(field, context) for field in fields)
         )
-    if isinstance(guide, _TextPart):
+    if isinstance(guide, PromptText):
         sections.append((guide, None))
     elif guide:
         lines = [json.dumps(line, ensure_ascii=False) for line in guide]
@@ -531,7 +531,7 @@ def _page_text(
             "string per line:\n" + "\n".join(lines)
         )
         sections.append(
-            (_TextPart(kind="guide", sha256=fingerprint(rendered)), rendered)
+            (PromptText(kind="guide", sha256=fingerprint(rendered)), rendered)
         )
     return sections
 
@@ -584,27 +584,14 @@ the wrong type, value or mark, prompts missing units, and containers or captions
 that point at the wrong items{container_fills}."""
 
 
-def _review_size(*, context: PageContext, guide: Sequence[str] | _TextPart) -> int:
-    """Count the known verifier text while the proposal is still pending."""
-
-    instructions = _with_user_instructions(
-        instructions=context.instructions,
-        system_message=review_instructions(context=context, guided=bool(guide)),
-    )
-    details = _review_text(
-        context=context, differences={}, extraction="", failures={}, guide=guide
-    )
-    return len(instructions) + len(details)
-
-
 def _review_text(
     *,
     context: PageContext,
-    differences: Mapping[ExtractionHintName, list[CheckFailure]] | _TextPart,
+    differences: Mapping[ExtractionHintName, list[CheckFailure]] | PromptText,
     extraction: str,
     failures: Mapping[ExtractionCheckName, list[CheckFailure]],
-    guide: Sequence[str] | _TextPart,
-) -> _PageMessage:
+    guide: Sequence[str] | PromptText,
+) -> PageMessage:
     """Render the submission and its two comparisons in the displayed order."""
 
     sections: list[_Section] = [
@@ -613,7 +600,7 @@ def _review_text(
         "Checks it still fails, which a correction must pass:\n"
         + _listed(failures.values()),
     ]
-    if isinstance(differences, _TextPart):
+    if isinstance(differences, PromptText):
         sections.append((differences, None))
     else:
         rendered = (
@@ -621,7 +608,7 @@ def _review_text(
             + _listed(differences.values())
         )
         sections.append(
-            (_TextPart(kind="differences", sha256=fingerprint(rendered)), rendered)
+            (PromptText(kind="differences", sha256=fingerprint(rendered)), rendered)
         )
     sections.append(_images_line(context=context, review=True))
     return _message(sections)
@@ -727,7 +714,7 @@ def _with_user_instructions(system_message: str, instructions: str | None) -> st
 
 
 def extract_page(
-    context: PageContext, *, guide: Sequence[str] | _TextPart
+    context: PageContext, *, guide: Sequence[str] | PromptText
 ) -> PromptPair:
     """Write the extraction model's messages for one page.
 
@@ -792,6 +779,32 @@ def neighbor_label(neighbor: Neighbor, *, context: PageContext) -> str:
     )
 
 
+def review_chars(*, context: PageContext, guide: Sequence[str] | PromptText) -> int:
+    """Count the characters a page's verifier reads, apart from the answer itself.
+
+    Parameters
+    ----------
+    context
+        What the page's prompts say about it.
+    guide
+        The page's words with their spelling, if they are sent.
+
+    Returns
+    -------
+    int
+        The number of characters, for the estimate.
+    """
+
+    instructions = _with_user_instructions(
+        instructions=context.instructions,
+        system_message=review_instructions(context=context, guided=bool(guide)),
+    )
+    details = _review_text(
+        context=context, differences={}, extraction="", failures={}, guide=guide
+    )
+    return len(instructions) + len(details)
+
+
 def review_instructions(context: PageContext, *, guided: bool) -> str:
     """Return the rules shared by the review request and its fingerprint."""
 
@@ -816,9 +829,9 @@ def verify_page(
     context: PageContext,
     *,
     answer: PageAnswer,
-    differences: Mapping[ExtractionHintName, list[CheckFailure]] | _TextPart,
+    differences: Mapping[ExtractionHintName, list[CheckFailure]] | PromptText,
     failures: Mapping[ExtractionCheckName, list[CheckFailure]],
-    guide: Sequence[str] | _TextPart,
+    guide: Sequence[str] | PromptText,
 ) -> PromptPair:
     """Write the verifier's messages for one page's extraction.
 

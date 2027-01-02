@@ -13,11 +13,11 @@ import pymupdf
 from loguru import logger
 
 # Package Library
-from pydelity.extracting.rendering import _render_sha256
+from pydelity.extracting.rendering import render_sha256
 from pydelity.pipeline.current import Basis, OutputFolder
 from pydelity.report.schemas import PageImage, ReportManifest
 from pydelity.schema_versions import MANIFEST_SCHEMA_VERSION
-from pydelity.utils.pdf import _Snapshot, _snapshot_sha256
+from pydelity.utils.pdf import PdfSnapshot, snapshot_digest
 
 # The JPEG quality of the page images, from 0 to 100.
 _JPEG_QUALITY = 80
@@ -52,7 +52,7 @@ def _image_path(index: int) -> str:
 def _image_recipe(*, image: PageImage, pdf_sha256: str) -> str:
     """Identify a displayed report page independently of the extraction scale."""
 
-    return _render_sha256(
+    return render_sha256(
         kind="report",
         page_index=image.index,
         pdf_sha256=pdf_sha256,
@@ -85,7 +85,7 @@ def _known_images(
     if (
         saved is None
         or saved.model.pdf_sha256 != pdf_sha256
-        or saved.model.snapshot_sha256 != _snapshot_sha256(pdf_sha256)
+        or saved.model.snapshot_sha256 != snapshot_digest(pdf_sha256)
         or len(saved.model.pages) != page_count
     ):
         return []
@@ -138,7 +138,7 @@ def _render_page(
 
 
 def render_pages(
-    document: pymupdf.Document, *, folder: OutputFolder, snapshot: _Snapshot
+    document: pymupdf.Document, *, folder: OutputFolder, snapshot: PdfSnapshot
 ) -> ReportManifest:
     """Write page images and their manifest on the PDF worker.
 
@@ -157,7 +157,7 @@ def render_pages(
         The manifest published after all its images are ready.
     """
 
-    snapshot._check_document(document)
+    snapshot.check_document(document)
     pdf_sha256 = snapshot.sha256
     known = _known_images(folder, page_count=document.page_count, pdf_sha256=pdf_sha256)
     pending = {

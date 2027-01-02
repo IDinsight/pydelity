@@ -14,6 +14,14 @@ Several tests decide what a page displays, because each finds what the others mi
 A failure removes the evidence that depends on it, such as the page's text, one field's
 text, a control's state or the graphics. The stored text never replaces what could not
 be measured.
+
+MuPDF calls the device classes with objects that it owns and colors as raw pointers.
+
+- `ll_fz_keep_*` and `ll_pdf_keep_obj` take a reference before an object is wrapped. The
+  wrapper gives one up when it is deleted, and without its own MuPDF would use freed
+  memory.
+- The functions in `mupdf._mupdf` accept a raw color. The public ones raise an error,
+  and the page's text would be withheld.
 """
 
 # Standard Library
@@ -36,7 +44,7 @@ from pymupdf import mupdf
 
 # Package Library
 from pydelity.utils.fingerprints import fingerprint
-from pydelity.utils.pdf import TEXT_FLAGS, _quiet_pdf_messages
+from pydelity.utils.pdf import TEXT_FLAGS, quiet_pdf_messages
 
 # MuPDF passes the opacity of every mark just before its color parameters.
 _ALPHA = -2
@@ -56,6 +64,9 @@ _FIELD_ERRORS = (
     ValueError,
     mupdf.FzErrorBase,
 )
+# PyMuPDF's codes for a form field that the screen doesn't show. Code 2 is left out
+# because it only stops the field from printing.
+HIDDEN_DISPLAYS = (1, 3)
 # Paint a shape's coverage at full opacity, without a color.
 _INK: dict[str, Any] = {
     "alpha": 1,
@@ -79,7 +90,7 @@ _OPAQUE = 255
 _SAMPLE_DPI = 144
 _SAMPLE_SCALE = pymupdf.Matrix(_SAMPLE_DPI / 72, _SAMPLE_DPI / 72)
 _SECOND_SAMPLE_DPI = 200
-_TEXT_FIELDS = (
+TEXT_FIELDS = (
     pymupdf.PDF_WIDGET_TYPE_COMBOBOX,
     pymupdf.PDF_WIDGET_TYPE_LISTBOX,
     pymupdf.PDF_WIDGET_TYPE_TEXT,
@@ -860,6 +871,7 @@ class _SoftMask:
 
     def record(self, *, args: tuple[object, ...], name: str) -> None:
         """Send only mask construction to the opacity display list."""
+        # The callback also passes two IDs, which only this function accepts.
         if name == "begin_tile":
             name = "begin_tile_tid"
         getattr(mupdf._mupdf, "ll_fz_" + name)(self._device.m_internal, *args)
@@ -1203,6 +1215,8 @@ class _Paint(_InkBounds):
             position = len(self.result)
             self.result.append((self._operation, box))
             complete = self.clips[-1].contains(box)
+            # Glyph 0 is the box for a letter that the font lacks. It doesn't show the
+            # stored letter.
             if item.gid <= 0 or (complete and alpha != 1):
                 continue
             text = mupdf.fz_new_text()
@@ -1724,7 +1738,7 @@ def _field_widgets(page: pymupdf.Page, *, kept: "PageMeasurements") -> _Fields:
             covered.append(box)
         elif widget.pdf_widget_type() in _CONTROL_TYPES:
             controls.append((widget.pdf_annot_obj().pdf_to_num(), box))
-        elif widget.pdf_widget_type() in _TEXT_FIELDS:
+        elif widget.pdf_widget_type() in TEXT_FIELDS:
             if any(box.intersects(other) for other in later):
                 covered.append(box)
             else:
@@ -1823,7 +1837,7 @@ def _masked(*, page: pymupdf.Page, widget: mupdf.PdfAnnot) -> bool:
     except Exception:
         return True
     return bool(
-        field.field_display in {1, 3}
+        field.field_display in HIDDEN_DISPLAYS
         or field.field_flags & pymupdf.PDF_TX_FIELD_IS_PASSWORD
         or widget.pdf_annot_flags() & pymupdf.PDF_ANNOT_IS_INVISIBLE
     )
@@ -1853,6 +1867,7 @@ def _page_blocks(
     page: pymupdf.Page, *, kept: "PageMeasurements", styles: bool = False
 ) -> tuple[list[dict[str, Any]], pymupdf.TextPage | None] | None:
     """Share the layout with the survey. Withhold it if measurement failed."""
+    # Replacement text doesn't match the drawn letters, so its line would be lost.
     flags = TEXT_FLAGS | pymupdf.TEXT_IGNORE_ACTUALTEXT
     if styles:
         flags |= pymupdf.TEXT_COLLECT_STYLES
@@ -1976,7 +1991,7 @@ def _rect(box: mupdf.fz_rect) -> pymupdf.Rect:
     return pymupdf.Rect(box.x0, box.y0, box.x1, box.y1)
 
 
-@_quiet_pdf_messages
+@quiet_pdf_messages
 def _self_contained(*, doc: mupdf.PdfDocument, shape: mupdf.PdfObj) -> bool:
     """Require the appearance to work with only the resources copied with it."""
 
@@ -2097,30 +2112,6 @@ def _uncovered(
     return candidates
 
 
-def _visibility_sha256() -> str:
-    """Identify the filter that measured visible text and individual controls."""
-
-    return fingerprint(
-        {
-            "control_margin": _CONTROL_MARGIN,
-            "control_states": _CONTROL_STATES,
-            "control_types": _CONTROL_TYPES,
-            "max_control_side": _MAX_CONTROL_SIDE,
-            "max_mask_pixels": _MAX_MASK_PIXELS,
-            "max_sample_side": _MAX_SAMPLE_SIDE,
-            "max_side": _MAX_SIDE,
-            "minimum_contrast": _MIN_CONTRAST,
-            "minimum_coverage": _MIN_COVERAGE,
-            "opaque": _OPAQUE,
-            "renderer": [pymupdf.VersionBind, pymupdf.VersionFitz],
-            "sample_dpi": [_SAMPLE_DPI, _SECOND_SAMPLE_DPI],
-            "text_fields": _TEXT_FIELDS,
-            "text_flags": TEXT_FLAGS | pymupdf.TEXT_IGNORE_ACTUALTEXT,
-            "visibility_version": VISIBILITY_VERSION,
-        }
-    )
-
-
 def _visible(page: pymupdf.Page) -> _ShownText:
     """Match uncovered glyphs to contrast on the ordinary page image."""
     bounds = page.rect * page.derotation_matrix
@@ -2154,6 +2145,8 @@ def _visible(page: pymupdf.Page) -> _ShownText:
                 pending.append((box, index, False))
         candidates = pending
     characters = array("f", chain.from_iterable(visible))
+    # Letters that leave no ink can share a span with a visible label. Lay the text out
+    # again without them, or the label would be lost too.
     if not paint.omitted and not paint.invisible:
         return _ShownText(bounds=bounds, characters=characters)
     return _ShownText(
@@ -2164,37 +2157,6 @@ def _visible(page: pymupdf.Page) -> _ShownText:
         runs=tuple(paint.runs),
         spaces=frozenset(paint.spaces),
     )
-
-
-def _visible_graphics(
-    page: pymupdf.Page, *, kept: "PageMeasurements"
-) -> tuple[list[pymupdf.Rect], dict[int, tuple[str, pymupdf.Rect]]]:
-    """Match graphics to the ordinary paint order, including widget covers."""
-    try:
-        if any(
-            not ref and kind == pymupdf.PDF_ANNOT_WIDGET
-            for ref, kind, *_ in page.annot_xrefs()
-        ):
-            return [], {}
-        fields = _field_widgets(page, kept=kept)
-        boxes = fields.covered + fields.uncertain
-        bounds = page.rect * page.derotation_matrix
-        if max(bounds.width, bounds.height) > _MAX_SIDE:
-            return [], {}
-        device = _GraphicPaint(bounds)
-        matrix = mupdf.FzMatrix(*page.derotation_matrix)
-        with _recording(device) as cookie:
-            mupdf.fz_run_page_contents(page.this, device, matrix, cookie)
-            mupdf.fz_run_page_annots(page.this, device, matrix, cookie)
-            before_widgets = len(device.result)
-            mupdf.fz_run_page_widgets(page.this, device, matrix, cookie)
-        if device.failed:
-            return [], {}
-        limit = before_widgets if boxes else len(device.result)
-        return boxes, device.visible(limit)
-    except _FIELD_ERRORS:
-        # Unknown positions prevent attribution anywhere on this page.
-        return [], {}
 
 
 class PageMeasurements:
@@ -2260,6 +2222,36 @@ class PageMeasurements:
             kept.pop(page.number, None)
 
 
+def visibility_sha256() -> str:
+    """Identify the rules that decide which text and form fields are visible.
+
+    Returns
+    -------
+    str
+        The digest, which changes when the rules or PyMuPDF do.
+    """
+
+    return fingerprint(
+        {
+            "control_margin": _CONTROL_MARGIN,
+            "control_states": _CONTROL_STATES,
+            "control_types": _CONTROL_TYPES,
+            "max_control_side": _MAX_CONTROL_SIDE,
+            "max_mask_pixels": _MAX_MASK_PIXELS,
+            "max_sample_side": _MAX_SAMPLE_SIDE,
+            "max_side": _MAX_SIDE,
+            "minimum_contrast": _MIN_CONTRAST,
+            "minimum_coverage": _MIN_COVERAGE,
+            "opaque": _OPAQUE,
+            "renderer": [pymupdf.VersionBind, pymupdf.VersionFitz],
+            "sample_dpi": [_SAMPLE_DPI, _SECOND_SAMPLE_DPI],
+            "text_fields": TEXT_FIELDS,
+            "text_flags": TEXT_FLAGS | pymupdf.TEXT_IGNORE_ACTUALTEXT,
+            "visibility_version": VISIBILITY_VERSION,
+        }
+    )
+
+
 def visible_blocks(
     page: pymupdf.Page, *, kept: PageMeasurements | None = None, styles: bool = False
 ) -> list[dict[str, Any]]:
@@ -2281,7 +2273,7 @@ def visible_controls(page: pymupdf.Page) -> dict[int, bool]:
             widget
             for widget in widgets
             if widget.field_type in _CONTROL_TYPES
-            and widget.field_display not in {1, 3}
+            and widget.field_display not in HIDDEN_DISPLAYS
             and not widget.field_flags & pymupdf.PDF_TX_FIELD_IS_PASSWORD
         ]
         if not controls or any(not ref for ref, *_ in page.annot_xrefs()):
@@ -2311,3 +2303,50 @@ def visible_controls(page: pymupdf.Page) -> dict[int, bool]:
         if state is not None:
             states[widget.xref] = state
     return states
+
+
+def visible_graphics(
+    page: pymupdf.Page, *, kept: "PageMeasurements"
+) -> tuple[list[pymupdf.Rect], dict[int, tuple[str, pymupdf.Rect]]]:
+    """Find the lines and shapes that nothing drawn later covers.
+
+    Parameters
+    ----------
+    page
+        The page.
+    kept
+        The text and form fields already measured on the page.
+
+    Returns
+    -------
+    tuple[list[pymupdf.Rect], dict[int, tuple[str, pymupdf.Rect]]]
+        The areas that form fields cover, and each visible graphic's kind and box by its
+        place in the paint order. Both are empty when the page cannot be measured.
+    """
+    try:
+        if any(
+            not ref and kind == pymupdf.PDF_ANNOT_WIDGET
+            for ref, kind, *_ in page.annot_xrefs()
+        ):
+            return [], {}
+        fields = _field_widgets(page, kept=kept)
+        boxes = fields.covered + fields.uncertain
+        bounds = page.rect * page.derotation_matrix
+        if max(bounds.width, bounds.height) > _MAX_SIDE:
+            return [], {}
+        device = _GraphicPaint(bounds)
+        matrix = mupdf.FzMatrix(*page.derotation_matrix)
+        with _recording(device) as cookie:
+            # PyMuPDF draws in this order and numbers its drawings by it. Another order
+            # would match them to the wrong marks.
+            mupdf.fz_run_page_contents(page.this, device, matrix, cookie)
+            mupdf.fz_run_page_annots(page.this, device, matrix, cookie)
+            before_widgets = len(device.result)
+            mupdf.fz_run_page_widgets(page.this, device, matrix, cookie)
+        if device.failed:
+            return [], {}
+        limit = before_widgets if boxes else len(device.result)
+        return boxes, device.visible(limit)
+    except _FIELD_ERRORS:
+        # Unknown positions prevent attribution anywhere on this page.
+        return [], {}

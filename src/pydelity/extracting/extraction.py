@@ -34,7 +34,7 @@ from pydantic import TypeAdapter
 # Package Library
 from pydelity.config.schemas import Config, is_language_tag, standard_language_tag
 from pydelity.costs.budget import PageRequestSize
-from pydelity.costs.schemas import _Job, _PageTarget
+from pydelity.costs.schemas import Job, PageTarget
 from pydelity.errors import OutputError
 from pydelity.extracting import llm, rendering, validators
 from pydelity.extracting.llm import (
@@ -56,17 +56,17 @@ from pydelity.extracting.prompts import (
     PROMPT_VERSION,
     SUPPLEMENT,
     VISIBLE_TARGET,
-    _review_size,
     extract_page,
     neighbor_label,
+    review_chars,
     verify_page,
 )
-from pydelity.extracting.readings import _grids_checked, resolve_readings
+from pydelity.extracting.readings import grids_checked, resolve_readings
 from pydelity.extracting.rendering import (
     PdfWorker,
-    _page_visibility_sha256,
-    _render_sha256,
     grid_box_to_points,
+    page_visibility_sha256,
+    render_sha256,
 )
 from pydelity.extracting.schemas import (
     AnswerField,
@@ -99,17 +99,16 @@ from pydelity.extracting.schemas import (
     TextOnlyVerifierVerdict,
     VerifierProblem,
     VerifierVerdict,
-    _caption_page,
-    _caption_targets,
-    _field_values,
+    caption_page,
+    field_values,
 )
 from pydelity.extracting.text_layer import PageText, guide_lines, read_page_text
 from pydelity.extracting.validators import (
     Proposal,
-    _figure_cell_problem,
     check_results,
     compare_with_hints,
     comparison_status,
+    figure_cell_problem,
     hint_issues,
     hint_results,
     proposal_id,
@@ -126,24 +125,24 @@ from pydelity.review import (
 )
 from pydelity.schema_versions import PAGE_SCHEMA_VERSION
 from pydelity.styles import parse_fill, runs_from_pieces
-from pydelity.surveying.schemas import Angle, Facts, PdfSurvey, TextFacts
+from pydelity.surveying.schemas import Angle, Facts, ItemRole, PdfSurvey, TextFacts
 from pydelity.surveying.survey import SURVEY_FILE_NAME
 from pydelity.surveying.validators import covering_range
 from pydelity.utils.answers import (
-    _matching_review,
-    _select_answer,
     issue_requests,
+    matching_review,
     prove_requests,
+    select_answer,
 )
 from pydelity.utils.check_retries import mark_kept
-from pydelity.utils.coroutines import _run_all, warn
+from pydelity.utils.coroutines import run_all, warn
 from pydelity.utils.fingerprints import (
-    _Completed,
-    _ImagePart,
-    _Producer,
-    _RequestInputs,
-    _Review,
-    _TextPart,
+    CompletedRequest,
+    ProducerRecord,
+    PromptImage,
+    PromptText,
+    RequestInputs,
+    ReviewRecord,
     fingerprint,
     prompt_hash,
 )
@@ -226,7 +225,7 @@ class _PageRefs:
         """Resolve a picture's cell only when the proposed link passes its check."""
 
         cell = None if item.figure is None else item.figure.cell
-        if cell is None or _figure_cell_problem(item, items=self.items) is not None:
+        if cell is None or figure_cell_problem(item, items=self.items) is not None:
             return None
         return FigureCell(cell=cell.cell, row=cell.row, table=self.ids[cell.table])
 
@@ -236,11 +235,11 @@ class _Source:
     """Keep the proof for each role even if the other needs a new request."""
 
     page: PageFile
-    producer: _Producer | None
-    requests: Sequence[_Review] = field(repr=False)
-    review: _Review | None
+    producer: ProducerRecord | None
+    requests: Sequence[ReviewRecord] = field(repr=False)
+    review: ReviewRecord | None
 
-    def _guide(self) -> _TextPart | Sequence[str]:
+    def _guide(self) -> PromptText | Sequence[str]:
         """Use the omitted guide only in the producer's proven context."""
 
         if self.producer is None:
@@ -249,12 +248,12 @@ class _Source:
             (
                 item
                 for item in self.producer.evidence.parts
-                if isinstance(item, _TextPart) and item.kind == "guide"
+                if isinstance(item, PromptText) and item.kind == "guide"
             ),
             (),
         )
 
-    def _visible(self) -> list[_ImagePart]:
+    def _visible(self) -> list[PromptImage]:
         """Get the ordered visible views used by the producer."""
 
         if self.producer is None:
@@ -262,7 +261,7 @@ class _Source:
         return [
             item
             for item in self.producer.evidence.parts
-            if isinstance(item, _ImagePart) and item.kind == "visible"
+            if isinstance(item, PromptImage) and item.kind == "visible"
         ]
 
 
@@ -354,6 +353,20 @@ def _build_page(  # noqa: PLR0913 - the selected reading and its source
     )
 
 
+def _caption_targets(
+    item: "AnswerItem | Item", *, items: Mapping[str, "AnswerItem | Item"]
+) -> list[str]:
+    """Keep each local target once, using page refs on answers and IDs on files."""
+
+    if item.role != ItemRole.CAPTION:
+        return []
+    return [
+        ref
+        for ref in dict.fromkeys(item.caption_of or [])
+        if ref in items and items[ref].role != ItemRole.CAPTION
+    ]
+
+
 def _container_status(
     ref: str | None, *, containers: Mapping[str, str], own: str | None = None
 ) -> ContainerStatus:
@@ -368,7 +381,7 @@ def _crop_box(bbox: Sequence[float], *, context: PageContext) -> list[float]:
     """Choose the part of the page to cut a figure's image from.
 
     The figure box grows by `rendering.RENDERING_SETTINGS.crop_margin_pt` on each side
-    and kept inside the page.
+    and is kept inside the page.
 
     Parameters
     ----------
@@ -380,8 +393,7 @@ def _crop_box(bbox: Sequence[float], *, context: PageContext) -> list[float]:
     Returns
     -------
     list[float]
-        The widened box, or the whole page when the box has no width or height, as a
-        box given outside the page has once it is kept inside it.
+        The widened box.
 
     Examples
     --------
@@ -392,8 +404,6 @@ def _crop_box(bbox: Sequence[float], *, context: PageContext) -> list[float]:
     [0.0, 88.0, 312.0, 412.0]
     """
 
-    if not (bbox[2] > bbox[0] and bbox[3] > bbox[1]):
-        return [0.0, 0.0, context.width_pt, context.height_pt]
     margin = rendering.RENDERING_SETTINGS.crop_margin_pt
     return [
         max(bbox[0] - margin, 0.0),
@@ -412,7 +422,7 @@ def _crops(page: PageFile) -> dict[str, _Crop]:
         if item.figure is None or item.figure.crop is None:
             continue
         box = _crop_box(item.bbox, context=context)
-        recipe = _render_sha256(
+        recipe = render_sha256(
             kind="crop",
             page_index=page.page_index,
             pdf_sha256=page.inputs.pdf_sha256,
@@ -432,13 +442,17 @@ def _crops(page: PageFile) -> dict[str, _Crop]:
 def _current_page(
     page: PageFile,
     *,
-    records: Sequence[_Review],
+    records: Sequence[ReviewRecord],
     recover_obscured: bool,
     survey: PdfSurvey,
 ) -> bool:
     """Check the selected reading without opening the PDF or drawing sheets."""
 
-    if not records or not isinstance(records[0], _Producer) or not _grids_checked(page):
+    if (
+        not records
+        or not isinstance(records[0], ProducerRecord)
+        or not grids_checked(page)
+    ):
         return False
     inputs = page.inputs
     if (
@@ -486,7 +500,7 @@ def _current_review(
     source = evidence.source
     if source is None:
         return None
-    found = _matching_review(
+    found = matching_review(
         answer=original.answer,
         check_retries=inputs.settings.check_retries,
         matches=lambda record, _review: _review_matches(
@@ -610,7 +624,7 @@ async def _extract_page(page: "PlannedPage", *, run: _StepRun) -> PageFile:
     logger.info(
         "Page {number} (index {index}): {items} items, {issues} review issues, "
         "{outcome}; {cost}",
-        cost=run.model.model._progress(page_index),
+        cost=run.model.model.progress(page_index),
         index=page_index,
         issues=len(page_file.issues),
         items=len(page_file.items),
@@ -637,7 +651,7 @@ def _field(field: AnswerField) -> FieldContent:
 
     # An exhausted answer keeps its content failures. Do not pass an
     # incompatible mark or list of choices on as evidence.
-    checked, options = _field_values(field)
+    checked, options = field_values(field)
     option_styles = [[] for _ in options]
     if len(field.option_styles) == len(options):
         option_styles = [
@@ -749,7 +763,7 @@ def _item(
         bbox=_points_box(item.box, context=context, valid=bbox_valid),
         bbox_valid=bbox_valid,
         caption_of=captioned or None,
-        caption_of_page=_caption_page(context=context, item=item),
+        caption_of_page=caption_page(context=context, item=item),
         container=None
         if item.container is None
         else refs.containers.get(item.container),
@@ -842,12 +856,12 @@ def _kept_answer(*, extracted: ModelPage, verified: ModelVerdict | None) -> _Kep
     )
 
 
-def _marked(overlays: Overlays) -> list[_ImagePart | _TextPart]:
+def _marked(overlays: Overlays) -> list[PromptImage | PromptText]:
     """Bind the legend and each sheet to its own position."""
 
     return [
-        _TextPart(kind="legend", sha256=fingerprint(overlays.legend)),
-        *[image._identity() for image in overlays.sheets],
+        PromptText(kind="legend", sha256=fingerprint(overlays.legend)),
+        *[image.identity() for image in overlays.sheets],
     ]
 
 
@@ -858,7 +872,7 @@ def _matching_page(
 
     saved = prove_requests(
         folder.saved(page_file_name(page_index), model_type=PageFile),
-        visibility_sha256=_page_visibility_sha256(),
+        visibility_sha256=page_visibility_sha256(),
     )
     if saved is None:
         return None
@@ -893,7 +907,7 @@ async def _measure_views(
         for index, rotation in sorted(views.items())
     }
     evidence = replace(
-        evidence, visible=[image._identity() for image in images.values()]
+        evidence, visible=[image.identity() for image in images.values()]
     )
     if (
         not verify
@@ -1159,6 +1173,8 @@ async def _plan_page(  # noqa: PLR0913 - one page of the PDF and its settings
     checked = False
     if folder.recover_obscured:
         if source is None:
+            # The image isn't drawn yet. "failed" makes the estimate count it, and "off"
+            # would leave it out.
             supplement = supplement.model_copy(update={"status": "failed"})
         elif execute:
             supplement, _ = await worker.supplement(
@@ -1207,12 +1223,14 @@ def _points_box(
         The answer's ``[x0, y0, x1, y1]`` on the grid.
     context
         The page's context, for its size and rotation.
+    valid
+        Whether the checks accepted the answer's box.
 
     Returns
     -------
     list[float]
-        The box in points, inside the page; the whole page when the answer's box
-        does not have four values, which the checks report.
+        The box in points, inside the page. It is the whole page when the checks
+        rejected the answer's box.
     """
 
     if not valid:
@@ -1227,7 +1245,7 @@ def _points_box(
 
 def _producer_record(
     *, evidence: "PageEvidence", inputs: PageInputs
-) -> _Producer | None:
+) -> ProducerRecord | None:
     """Compare only the request and evidence used by the extractor."""
 
     source = evidence.source
@@ -1240,13 +1258,12 @@ def _producer_record(
         or inputs.prompt_version != saved.prompt_version
         or inputs.supplement != saved.supplement
         or inputs.recover_obscured != saved.recover_obscured
-        or inputs.recover_obscured == (inputs.supplement.status == "off")
         or evidence.visible != source._visible()
         or (inputs.supplement.status == "failed" and not evidence.supplement_checked)
     ):
         return None
     prompts = extract_page(context=inputs.context, guide=evidence.guide)
-    if llm._page_matches(inputs=inputs, prompts=prompts, record=source.producer):
+    if llm.page_matches(inputs=inputs, prompts=prompts, record=source.producer):
         return source.producer
     return None
 
@@ -1258,7 +1275,7 @@ def _replay(
 
     pending = PlannedPage(evidence=evidence, inputs=inputs, saved=None)
     record = _producer_record(evidence=evidence, inputs=inputs)
-    target = llm._target_image(inputs=inputs, record=record) if record else None
+    target = llm.target_image(inputs=inputs, record=record) if record else None
     if evidence.source is None or record is None or target is None:
         return pending
     saved, text = evidence.source.page, evidence.text
@@ -1295,7 +1312,7 @@ def _replay(
             ),
         )
 
-    selected = _select_answer(
+    selected = select_answer(
         check=check,
         check_retries=inputs.settings.check_retries,
         checks=check_results(attempts=original.attempts, failures=failures),
@@ -1320,6 +1337,7 @@ def _replay(
         if selected.verification is not None
         else None
     )
+    # The hints can't be compared again without the PDF, so call the page outdated.
     if text is None and reviewed != saved.verification:
         return pending
     kept = _KeptAnswer(
@@ -1351,7 +1369,7 @@ def _review_matches(  # noqa: PLR0913 - the answer, its findings and the page
     evidence: "PageEvidence",
     inputs: PageInputs,
     original: ModelPage,
-    record: _Review,
+    record: ReviewRecord,
     source: _Source,
 ) -> bool:
     """Match the checks, differences and marked sheets that the reviewer saw."""
@@ -1365,14 +1383,15 @@ def _review_matches(  # noqa: PLR0913 - the answer, its findings and the page
     ):
         return False
     parts = record.evidence.parts
-    visible = [p for p in parts if isinstance(p, _ImagePart) and p.kind == "visible"]
+    visible = [p for p in parts if isinstance(p, PromptImage) and p.kind == "visible"]
     if visible != evidence.visible or (
         evidence.marked is not None
         and evidence.marked != [p for p in parts if p.kind in {"legend", "sheet"}]
     ):
         return False
     shown = next(
-        (p for p in parts if isinstance(p, _TextPart) and p.kind == "differences"), None
+        (p for p in parts if isinstance(p, PromptText) and p.kind == "differences"),
+        None,
     )
     if shown is None:
         return False
@@ -1383,7 +1402,7 @@ def _review_matches(  # noqa: PLR0913 - the answer, its findings and the page
         failures=original.failures,
         guide=evidence.guide,
     )
-    return llm._review_matches(
+    return llm.review_matches(
         answer=original.answer, inputs=inputs, prompts=prompts, record=record
     )
 
@@ -1415,10 +1434,10 @@ def _rotation(*, page_index: int, survey: PdfSurvey) -> Angle:
 async def _save_page(  # noqa: PLR0913 - a page, its requests and its figures
     page: PageFile,
     *,
-    completed: MutableMapping[_RequestInputs, _Completed],
+    completed: MutableMapping[RequestInputs, CompletedRequest],
     crops: Mapping[str, _Crop],
     folder: OutputFolder,
-    previous: Sequence[_Review],
+    previous: Sequence[ReviewRecord],
     worker: PdfWorker,
 ) -> None:
     """Draw a page's figures, save the page, then delete the figures it dropped."""
@@ -1432,7 +1451,7 @@ async def _save_page(  # noqa: PLR0913 - a page, its requests and its figures
         completed=completed,
         origin=folder.origin(name, key=page.fingerprint),
         previous=previous,
-        visibility_sha256=_page_visibility_sha256(),
+        visibility_sha256=page_visibility_sha256(),
     )
     folder.save(
         name, replace(_basis(page, folder=folder), requests=requests), data=page
@@ -1447,26 +1466,26 @@ def _saved_page(page_index: int, *, folder: OutputFolder) -> _Source | None:
     """Return the saved page if it can supply an answer or a review."""
 
     saved = folder.saved(page_file_name(page_index), model_type=PageFile)
-    found = prove_requests(saved, visibility_sha256=_page_visibility_sha256())
+    found = prove_requests(saved, visibility_sha256=page_visibility_sha256())
     if saved is None or found is None or not any(found.records):
         return None
-    producer = found._producer
+    producer = found.producer
     return _Source(
         page=saved.model,
-        producer=producer if isinstance(producer, _Producer) else None,
+        producer=producer if isinstance(producer, ProducerRecord) else None,
         requests=saved.requests,
-        review=found._reviewer,
+        review=found.reviewer,
     )
 
 
-def _shown(page: PageInput) -> list[_ImagePart]:
+def _shown(page: PageInput) -> list[PromptImage]:
     """Return the actual visible views in page order."""
 
     views = {
-        neighbor.neighbor.page_index: neighbor.image._identity()
+        neighbor.neighbor.page_index: neighbor.image.identity()
         for neighbor in page.neighbors
     }
-    views[page.context.page_index] = page.image._identity()
+    views[page.context.page_index] = page.image.identity()
     return [views[index] for index in sorted(views)]
 
 
@@ -1616,7 +1635,7 @@ async def _verify(  # noqa: PLR0913 - the actual submitted page and review input
         )
     if review is not None:
         if run.model.verify:
-            await run.model.model._reuse_review(_PageTarget(inputs.context.page_index))
+            await run.model.model.reuse_review(PageTarget(inputs.context.page_index))
         answer = review.verdict.corrected
         failures = (
             validators.run_checks(
@@ -1671,13 +1690,13 @@ class PageEvidence:
         The ordinary views, in page order, when there is a saved page.
     """
 
-    guide: _TextPart | Sequence[str] = field(repr=False)
+    guide: PromptText | Sequence[str] = field(repr=False)
     source: _Source | None = field(repr=False)
     supplement_checked: bool
     text: PageText | None = field(repr=False)
-    marked: list[_TextPart | _ImagePart] | None = None
+    marked: list[PromptText | PromptImage] | None = None
     overlays: Overlays | None = field(default=None, repr=False)
-    visible: list[_ImagePart] = field(default_factory=list)
+    visible: list[PromptImage] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -1713,16 +1732,16 @@ class PlannedPage:
     rewrite: bool = False
 
     @property
-    def _stored(self) -> PageFile | None:
-        """Return the reading already on disk, subject to file and crop checks."""
-
-        return None if self.rewrite else self.saved
-
-    @property
     def page_index(self) -> int:
         """The page (0-based)."""
 
         return self.inputs.context.page_index
+
+    @property
+    def stored(self) -> PageFile | None:
+        """Return the reading already on disk, subject to file and crop checks."""
+
+        return None if self.rewrite else self.saved
 
     def written(self, page: PageFile) -> "PlannedPage":
         """Return the same page with nothing left to do, once its file is on disk.
@@ -1855,7 +1874,7 @@ async def extract_pages(
             if on_written is not None:
                 on_written(page_file)
 
-        await _run_all([limited(page) for page in to_extract])
+        await run_all([limited(page) for page in to_extract])
 
     return [
         page.saved if page.saved is not None else extracted[page.page_index]
@@ -2006,8 +2025,9 @@ def page_fingerprint(inputs: PageInputs) -> str:
     Returns
     -------
     str
-        The ``sha256:`` fingerprint of the inputs and the page file's schema
-        version.
+        The ``sha256:`` fingerprint of the inputs, the page file's schema version and
+        the rules for what a page displays. It leaves out the crop settings, because
+        crops can be cut again without a request.
     """
 
     return prompt_hash(
@@ -2015,7 +2035,7 @@ def page_fingerprint(inputs: PageInputs) -> str:
         inputs.model_dump(
             exclude={"rendering": {"crop_dpi", "crop_margin_pt"}}, mode="json"
         ),
-        _page_visibility_sha256(),
+        page_visibility_sha256(),
     )
 
 
@@ -2230,7 +2250,7 @@ def request_sizes(
             )
             verifier_chars = len(verifier.system_message) + len(verifier.user_message)
         else:
-            verifier_chars = _review_size(context=context, guide=guide)
+            verifier_chars = review_chars(context=context, guide=guide)
 
         # Both messages already include the filtered guide.
         added = sum(
@@ -2242,16 +2262,16 @@ def request_sizes(
             added += len(VISIBLE_TARGET) + len(SUPPLEMENT) + 1
         sizes.append(
             PageRequestSize(
-                _job=_Job(
-                    agent=llm.EXTRACTOR,
-                    step="extraction",
-                    target=_PageTarget(page.page_index),
-                ),
                 extractor_chars=len(extractor.system_message)
                 + len(extractor.user_message)
                 + added
                 + answer_format,
                 images=1 + len(page.inputs.neighbors) + int(extra),
+                job=Job(
+                    agent=llm.EXTRACTOR,
+                    step="extraction",
+                    target=PageTarget(page.page_index),
+                ),
                 marked_chars=_MARKED_CHARS,
                 review_only=page.producer is not None,
                 text_chars=text.chars,

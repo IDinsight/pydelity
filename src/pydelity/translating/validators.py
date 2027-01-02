@@ -20,7 +20,7 @@ from collections.abc import Mapping, Sequence
 
 # Package Library
 from pydelity.assembling.schemas import PlainSent, TranslationCheckResult
-from pydelity.assembling.validators import _blank_replacement
+from pydelity.assembling.validators import blank_replacement
 from pydelity.review import CheckFailure, TranslationCheckName
 from pydelity.translating.schemas import TranslationAnswer
 from pydelity.utils.check_retries import failure_groups
@@ -155,7 +155,7 @@ def check_translations(
         )
         for text in answer.texts
         if text.id in sent
-        and _blank_replacement(
+        and blank_replacement(
             plain=False,
             previous=previous.get(text.id),
             source=sent[text.id],

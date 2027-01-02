@@ -83,22 +83,22 @@ from loguru import logger
 
 # Package Library
 from pydelity.assembling.chains import (
+    Ancestry,
     BreakLinks,
     Chain,
     ChainContext,
     OutlineContext,
-    _Ancestry,
-    _count,
-    _linked_repeats,
     answer_units,
     apply_verdict,
     chain_context,
     check_atoms,
+    counted,
     find_chains,
     in_reading_order,
     item_units,
     level_shifts,
     link_captions,
+    linked_repeats,
     map_texts,
     merge_containers,
     outline_context,
@@ -107,14 +107,14 @@ from pydelity.assembling.chains import (
     unit_texts,
     unresolved_figures,
 )
-from pydelity.assembling.evidence import _ancestry_issues
+from pydelity.assembling.evidence import ancestry_issues
 from pydelity.assembling.llm import (
     ARBITER,
     OUTLINER,
     VERIFIER,
+    DecisionRequest,
     OutlineRequest,
     StepModel,
-    _DecisionRequest,
     answer_basis,
     answer_name,
     ask_arbiter,
@@ -139,10 +139,10 @@ from pydelity.assembling.replay import (
     ChainSource,
     PlannedChain,
     PlannedDocumentAnswer,
-    _kept_checks,
-    _saved_assembly_answers,
     chain_sources,
+    kept_checks,
     plan_chain,
+    saved_assembly_answers,
 )
 from pydelity.assembling.schemas import (
     AnswerRecord,
@@ -170,7 +170,7 @@ from pydelity.assembling.schemas import (
     TextOnlyPlainAnswer,
     Unit,
     UnresolvedFigure,
-    _verifier_outcome,
+    verifier_outcome,
 )
 from pydelity.assembling.wording import (
     CheckedBatch,
@@ -186,14 +186,14 @@ from pydelity.assembling.wording import (
 )
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import AssemblyRequestSize, estimate_assembly
-from pydelity.costs.schemas import StepEstimate, _Growth, _Job
+from pydelity.costs.schemas import Growth, Job, StepEstimate
 from pydelity.errors import AssemblyError
 from pydelity.extracting.extraction import page_file_name
 from pydelity.extracting.rendering import (
     RENDERING_SETTINGS,
     PdfWorker,
     UprightImage,
-    _page_visibility_sha256,
+    page_visibility_sha256,
 )
 from pydelity.extracting.schemas import PageFile
 from pydelity.pipeline.current import Basis, OutputFolder
@@ -208,16 +208,16 @@ from pydelity.schema_versions import (
 )
 from pydelity.surveying.schemas import Facts, ItemRole, PdfSurvey
 from pydelity.utils.answers import (
-    _matching_producer,
-    _matching_review,
-    _select_file,
-    _Submission,
+    Submission,
+    matching_producer,
+    matching_review,
     prove_requests,
+    select_file,
 )
 from pydelity.utils.check_retries import mark_kept
-from pydelity.utils.coroutines import _run_each, warn
+from pydelity.utils.coroutines import run_each, warn
 from pydelity.utils.files import answer_file_name, digest, model_bytes
-from pydelity.utils.fingerprints import _Review, prompt_hash
+from pydelity.utils.fingerprints import ReviewRecord, prompt_hash
 from pydelity.utils.pdf import PdfInfo, request_fingerprint
 from pydelity.verifying.schemas import BreakCheckResult, BreakFile, BreakVerdict
 from pydelity.verifying.validators import check_issues
@@ -390,7 +390,7 @@ def _apply_plain(
             kind=_PLAIN_KIND,
             page_index=None,
             target=None,
-            verification=_verifier_outcome(answer_file.verification),
+            verification=verifier_outcome(answer_file.verification),
         )._without_texts(
             {sent.id for sent in answer_file.inputs.texts if sent.key not in used}
         )
@@ -497,7 +497,7 @@ def _build(
     unresolved = unresolved_figures(left_out=left_out, pages=pages, units=units)
     issues.extend(_figure_issue(link) for link in unresolved)
     issues.extend(
-        _ancestry_issues(
+        ancestry_issues(
             containers=plan.containers, styles=plan.inputs.styles, units=units
         )
     )
@@ -582,7 +582,7 @@ async def _decide(
             return planned
         return await planned.decide(model=model, verify=plan.verify, worker=worker)
 
-    decisions = await _run_each(
+    decisions = await run_each(
         decide, items=plan.decisions, limit=model.concurrent_requests
     )
     links, containers, chains = _plan_chains(
@@ -715,7 +715,7 @@ def _decision_records(
             kind=_DECISION_KIND,
             page_index=index,
             target=None,
-            verification=_verifier_outcome(answer_file.verification),
+            verification=verifier_outcome(answer_file.verification),
         )
         records.append(record)
         decision_issues[index] = _decision_issues(
@@ -735,13 +735,13 @@ def _decision_records(
 
 def _decision_source(
     *, folder: OutputFolder, key: str, quiet: bool
-) -> _Submission[DecisionAnswerFile] | None:
+) -> Submission[DecisionAnswerFile] | None:
     """Read only the owned candidate for this arbiter request."""
 
     name = _answer_file(fingerprint=key, kind=_DECISION_KIND)
     found = prove_requests(
         folder.saved(name, model_type=DecisionAnswerFile),
-        visibility_sha256=_page_visibility_sha256(),
+        visibility_sha256=page_visibility_sha256(),
     )
     if found is not None:
         return found if found.file.inputs.prompt_version == PROMPT_VERSION else None
@@ -823,23 +823,6 @@ def _figure_issue(link: UnresolvedFigure) -> ReviewIssue:
     )
 
 
-def _held_key(text: Text) -> str:
-    """Match held plain versions and translations to their sources.
-
-    Parameters
-    ----------
-    text
-        The text.
-
-    Returns
-    -------
-    str
-        A fingerprint of the text, its runs and its language evidence.
-    """
-
-    return prompt_hash(text.text, text.styles, text._language_key)
-
-
 def _held_plain(
     *,
     answers: Mapping[str, CheckedBatch[PlainAnswerFile]],
@@ -871,7 +854,7 @@ def _held_plain(
                 if value == text.plain and text.plain_styles == (
                     runs if inputs.styles else []
                 ):
-                    held[_held_key(text)] = key
+                    held[held_key(text)] = key
                     break
     return held
 
@@ -953,7 +936,7 @@ async def _join_chains(
             verify=plan.verify,
         )
 
-    chains = await _run_each(join, items=plan.chains, limit=model.concurrent_requests)
+    chains = await run_each(join, items=plan.chains, limit=model.concurrent_requests)
     return dataclasses.replace(plan, _joined=None, chains=chains)
 
 
@@ -992,7 +975,7 @@ def _join_units(
         The units in reading order, with the chain answers used and what they found.
     """
 
-    ancestry = _Ancestry(containers)
+    ancestry = Ancestry(containers)
     issues: list[ReviewIssue] = []
     joined: set[str] = set()
     left_out: list[LeftOut] = []
@@ -1000,11 +983,11 @@ def _join_units(
     reviewed = True
     units: list[Unit] = []
     for planned in chains:
-        answer_file = planned._preview
+        answer_file = planned.preview
         if answer_file is None:
             continue
         reviewed = reviewed and _reviewed(answer_file)
-        checks = _kept_checks(answer_file)
+        checks = kept_checks(answer_file)
         kept = answer_file.kept
         file = _answer_file(fingerprint=planned.fingerprint, kind=_CHAIN_KIND)
         chain = planned.context.chain
@@ -1014,7 +997,7 @@ def _join_units(
             kind=_CHAIN_KIND,
             page_index=chain.pages[0],
             target=chain.unit_id,
-            verification=_verifier_outcome(answer_file.verification),
+            verification=verifier_outcome(answer_file.verification),
         )
         records.append(record)
         if kept.joined and all(check.passed for check in checks):
@@ -1029,7 +1012,7 @@ def _join_units(
             shown = record.model_copy(
                 update={
                     "page_index": window.first_page_index,
-                    "verification": _verifier_outcome(window.verification),
+                    "verification": verifier_outcome(window.verification),
                 }
             )
             issues += _verifier_issues(shown, places=places)
@@ -1037,7 +1020,7 @@ def _join_units(
     # A caption or illustrated cell can refer to an item another chain
     # omitted. Keep that item whole before linking captions and planning
     # the outline. Each source must still appear exactly once.
-    needed = _linked_repeats(left_out=left_out, links=links, pages=pages, units=units)
+    needed = linked_repeats(left_out=left_out, links=links, pages=pages, units=units)
     if needed:
         issues.extend(
             _repeat_issue(record=record, source=needed[record.item])
@@ -1131,7 +1114,7 @@ def _log_chains(chains: Sequence["PlannedChain"]) -> None:
     logger.info(
         "Assembly: {chains}, {reused} reused, {asked} to ask about",
         asked=asked,
-        chains=_count(len(chains), "chain"),
+        chains=counted(len(chains), "chain"),
         reused=len(chains) - asked,
     )
 
@@ -1156,7 +1139,7 @@ def _log_decision(planned: "PlannedDecision") -> None:
         outcome="decision reused"
         if planned.saved is not None
         else "asking the model to decide",
-        places=_count(count, "place"),
+        places=counted(count, "place"),
     )
 
 
@@ -1172,18 +1155,18 @@ def _log_document(document: DocumentFile, *, chains: int) -> None:
         "{decisions}, {chains} ({split} split), {headings} in the outline, "
         "{plain} with a plain version, {left} left out as repeats, "
         "{skipped} not applied",
-        chains=_count(chains, "chain"),
-        decisions=_count(len(document.decisions), "decision"),
-        furniture=_count(len(document.furniture), "page-furniture unit"),
-        headings=_count(len(document.outline.nodes), "heading"),
-        left=_count(len(document.left_out), "piece"),
-        plain=_count(
+        chains=counted(chains, "chain"),
+        decisions=counted(len(document.decisions), "decision"),
+        furniture=counted(len(document.furniture), "page-furniture unit"),
+        headings=counted(len(document.outline.nodes), "heading"),
+        left=counted(len(document.left_out), "piece"),
+        plain=counted(
             sum(text.plain is not None for unit in units for text in unit_texts(unit)),
             "text",
         ),
-        skipped=_count(skipped, "verdict value"),
+        skipped=counted(skipped, "verdict value"),
         split=split,
-        units=_count(len(document.units), "unit"),
+        units=counted(len(document.units), "unit"),
     )
 
 
@@ -1201,7 +1184,7 @@ def _log_outline(planned: _PlannedOutline | None) -> None:
         return
     logger.info(
         "Assembly: outline of {headings}; {outcome}",
-        headings=_count(len(planned.request.context.headings), "heading unit"),
+        headings=counted(len(planned.request.context.headings), "heading unit"),
         outcome="answer reused" if planned.saved is not None else "asking the model",
     )
 
@@ -1224,8 +1207,8 @@ def _log_plain(
     elif batches:
         logger.info(
             "Assembly: {texts} with no plain version; asking the model in {batches}",
-            batches=_count(len(batches), "request"),
-            texts=_count(sum(len(planned.batch.texts) for planned in batches), "text"),
+            batches=counted(len(batches), "request"),
+            texts=counted(sum(len(planned.batch.texts) for planned in batches), "text"),
         )
     else:
         logger.info("Assembly: every text has its plain version; answers reused")
@@ -1383,14 +1366,14 @@ def _outline_result(
         answer_file = outline.saved
         kept = answer_file.kept
         file = _answer_file(fingerprint=answer_file.fingerprint, kind=answer_file.kind)
-        checks = _kept_checks(answer_file)
+        checks = kept_checks(answer_file)
         record = AnswerRecord(
             checks=checks,
             file=file,
             kind=answer_file.kind,
             page_index=None,
             target=None,
-            verification=_verifier_outcome(answer_file.verification),
+            verification=verifier_outcome(answer_file.verification),
         )
         records.append(record)
         issues += _outline_issues(
@@ -1413,12 +1396,12 @@ def _outline_result(
 
 def _outline_sources(
     folder: OutputFolder, *, quiet: bool
-) -> dict[str, _Submission[OutlineAnswerFile]]:
+) -> dict[str, Submission[OutlineAnswerFile]]:
     """Collect intact submissions, including those awaiting a required review."""
 
     return {
         saved.file.fingerprint: saved
-        for saved in _saved_assembly_answers(
+        for saved in saved_assembly_answers(
             folder=folder, model_type=OutlineAnswerFile, quiet=quiet
         )
     }
@@ -1484,7 +1467,7 @@ def _plain_selection(plan: "AssemblyPlan", *, units: Sequence[Unit]) -> _PlainSe
     keys = {}
     for unit in units:
         for text in unit_texts(unit):
-            source = _held_key(text)
+            source = held_key(text)
             key = (
                 text_key(text, base=base, step="assembly")
                 if plan.inputs.plain_text
@@ -1507,7 +1490,7 @@ def _plain_unit(
     def change(text: Text) -> Text:
         """Keep a reference to omissions and copy the source on a null answer."""
 
-        key = plain.keys.get(_held_key(text))
+        key = plain.keys.get(held_key(text))
         if key is None:
             return text
         holders.setdefault(key, unit)
@@ -1572,7 +1555,7 @@ def _plan_decision(
     """
 
     earlier, later = (page.page_file for page in pages)
-    request = _DecisionRequest(
+    request = DecisionRequest(
         earlier=earlier,
         images=(pages[0].visible, pages[1].visible),
         inputs=inputs,
@@ -1584,7 +1567,7 @@ def _plan_decision(
             later=later,
         ),
     )
-    expected = request._prompt(None)
+    expected = request.prompt(None)
     return PlannedDecision(
         _request=request,
         _source=None
@@ -1706,7 +1689,7 @@ def _plan_document(  # noqa: PLR0913 - recorded or requested selection
             logger.info(
                 "Assembly: {decisions}, {reused} reused, {asked} to make",
                 asked=pending,
-                decisions=_count(len(decisions), "decision"),
+                decisions=counted(len(decisions), "decision"),
                 reused=len(decisions) - pending,
             )
         if pending:
@@ -1719,7 +1702,7 @@ def _plan_document(  # noqa: PLR0913 - recorded or requested selection
 def _plan_outline(
     units: Sequence[Unit],
     *,
-    answers: Mapping[str, _Submission[OutlineAnswerFile]],
+    answers: Mapping[str, Submission[OutlineAnswerFile]],
     inputs: AssemblyInputs,
     pages: Sequence[PageFile],
     verify: bool,
@@ -1742,9 +1725,7 @@ def _plan_outline(
         recover_obscured=pages[0].inputs.recover_obscured,
         text=outline_request(context, as_text=True, instructions=inputs.instructions),
     )
-    return PlannedDocumentAnswer(_sources=answers, request=request)._stored(
-        verify=verify
-    )
+    return PlannedDocumentAnswer(request=request, sources=answers).stored(verify=verify)
 
 
 def _plan_plain(
@@ -1920,7 +1901,7 @@ def _same_assembly(plan: "AssemblyPlan", *, document: DocumentFile) -> bool:
             "pydelity_version": document.pydelity_version,
         }
     )
-    return comparable == _source_document(document)
+    return comparable == source_document(document)
 
 
 def _saved_document(folder: OutputFolder, *, quiet: bool) -> DocumentFile | None:
@@ -2040,33 +2021,6 @@ def _sizes_before_verdicts(fixed: int, *, facts: Facts) -> list[AssemblyRequestS
         )
         for index in range(len(facts.pages) - 1)
     ]
-
-
-def _source_document(document: DocumentFile) -> DocumentFile:
-    """Keep assembly's content when independently selecting translations."""
-
-    def source(text: Text) -> Text:
-        """Remove only the fields supplied by translation."""
-
-        return text.model_copy(
-            update={
-                "translation": None,
-                "translation_plain": None,
-                "translation_plain_styles": [],
-                "translation_styles": [],
-            }
-        )
-
-    return document.model_copy(
-        update={
-            "furniture": [map_texts(unit, source) for unit in document.furniture],
-            "issues": [
-                issue for issue in document.issues if issue.step != "translation"
-            ],
-            "translation": None,
-            "units": [map_texts(unit, source) for unit in document.units],
-        }
-    )
 
 
 def _split_issue(
@@ -2215,7 +2169,7 @@ async def _write_texts(
         return written
 
     outline = plan.outline_to_send
-    answers = await _run_each(
+    answers = await run_each(
         answer,
         items=[*([] if outline is None else [outline]), *plan.plain_batches],
         limit=model.concurrent_requests,
@@ -2288,7 +2242,7 @@ class AssemblyPlan:
     inputs: AssemblyInputs
     links: list[BreakLinks]
     outline: _PlannedOutline | None
-    outline_answers: dict[str, _Submission[OutlineAnswerFile]]
+    outline_answers: dict[str, Submission[OutlineAnswerFile]]
     plain_answers: dict[str, CheckedBatch[PlainAnswerFile]]
     plain_batches: list[PlannedBatch[PlainAnswerFile]]
     previous: DocumentFile | None
@@ -2338,7 +2292,7 @@ class AssemblyPlan:
         """Check where the next answers go, and price everything left to send."""
 
         self.plan_writes(model.model.folder)
-        await model.model._plan(
+        await model.model.plan(
             chains=_chain_pages(self) or None,
             estimate=self.estimate(config, forecast=False),
             reason=reason,
@@ -2431,7 +2385,7 @@ class AssemblyPlan:
             item.role == ItemRole.HEADING for page in self.pages for item in page.items
         )
         estimate = estimate_assembly(
-            chains=[size for planned in chains for size in planned._work],
+            chains=[size for planned in chains for size in planned.work],
             config=config,
             decisions=[planned.size for planned in self.decisions_to_send],
             outline=self._outline_size(),
@@ -2440,7 +2394,7 @@ class AssemblyPlan:
         )
         if forecast and any(chain.windowed for chain in chains):
             return estimate._conditional(
-                [_Growth.CHAIN_WINDOWS, _Growth.CHANGED_WINDOW], verify=self.verify
+                [Growth.CHAIN_WINDOWS, Growth.CHANGED_WINDOW], verify=self.verify
             )
         return estimate
 
@@ -2456,7 +2410,7 @@ class AssemblyPlan:
             return self.saved
         if (
             self.decisions_to_ask
-            or any(chain._preview is None for chain in self.chains)
+            or any(chain.preview is None for chain in self.chains)
             or self.outline_to_ask
         ):
             return None
@@ -2592,8 +2546,8 @@ class AssemblyResult:
 class PlannedDecision:
     """A current disagreement and the arbiter answer eligible for reuse."""
 
-    _request: _DecisionRequest
-    _source: _Submission[DecisionAnswerFile] | None
+    _request: DecisionRequest
+    _source: Submission[DecisionAnswerFile] | None
     break_file: BreakFile
     fingerprint: str
     saved: DecisionAnswerFile | None = None
@@ -2603,7 +2557,7 @@ class PlannedDecision:
         original: DecisionAnswerFile,
         *,
         exhausted_strict: list[str],
-        source: _Submission[DecisionAnswerFile],
+        source: Submission[DecisionAnswerFile],
     ) -> DecisionAnswerFile | None:
         """Check the full correction and require proof for any needed original.
 
@@ -2621,21 +2575,21 @@ class PlannedDecision:
                 attempts=attempts, failures=request.checks(answer)
             )
 
-        def matches(record: _Review, _review: object) -> bool:
+        def matches(record: ReviewRecord, _review: object) -> bool:
             """Show the reviewer this answer with its current findings."""
 
-            return record._repeats(
+            return record.repeats(
                 parts=request.images,
-                prompt_sha256=request._prompt(submitted_text(original)),
+                prompt_sha256=request.prompt(submitted_text(original)),
             )
 
-        found = _matching_review(
+        found = matching_review(
             answer=original.answer,
             check_retries=retries,
             matches=matches,
-            sources=[(source, source._reviewer, source.file.verification)],
+            sources=[(source, source.reviewer, source.file.verification)],
         )
-        return _select_file(
+        return select_file(
             check=check,
             check_retries=retries,
             exhausted_strict=exhausted_strict,
@@ -2650,8 +2604,8 @@ class PlannedDecision:
         if source is None:
             return self
         file = source.file
-        producer = _matching_producer(
-            source._producer,
+        producer = matching_producer(
+            source.producer,
             parts=self._request.images,
             prompt_sha256=self.fingerprint,
         )
@@ -2776,7 +2730,6 @@ class PlannedDecision:
 
         prompts = self._request.prompts
         return AssemblyRequestSize(
-            _job=_Job(agent=ARBITER, step="assembly", target=self._request.target),
             answered=self.saved is not None,
             chars=len(prompts.system_message)
             + len(prompts.earlier_text)
@@ -2784,6 +2737,7 @@ class PlannedDecision:
             + len(prompts.judgments_text)
             + len(json.dumps(BreakVerdict.model_json_schema())),
             images=2,
+            job=Job(agent=ARBITER, step="assembly", target=self._request.target),
             pdf_pages=0,
             review_chars=None
             if self.saved is None
@@ -2860,7 +2814,7 @@ async def assemble_document(  # noqa: PLR0913 - the plan and live request resour
     if plan.asks_model:
         if model is None:
             raise RuntimeError("assembly needs a model for the requests it plans")
-        await model.model._plan(chains=_chain_pages(plan))
+        await model.model.plan(chains=_chain_pages(plan))
         if config.overwrite:
             for name in folder.clear_answers(ASSEMBLY_FOLDER_NAME):
                 logger.debug("Removed {path}, for overwrite", path=folder.folder / name)
@@ -2891,7 +2845,7 @@ async def assemble_document(  # noqa: PLR0913 - the plan and live request resour
             for batch in settled.plain_batches
             if batch.saved is None
         ),
-        reviewed=model.model._reviews() if model is not None else 0,
+        reviewed=model.model.reviews() if model is not None else 0,
     )
 
 
@@ -3005,6 +2959,23 @@ def document_basis(
         # An answer that is not shown has no digest, and showing the document fails.
         links[answer.file] = folder.digest(answer.file) or ""
     return Basis(key=document.assembly.fingerprint, links=links, translation=retained)
+
+
+def held_key(text: Text) -> str:
+    """Match held plain versions and translations to their sources.
+
+    Parameters
+    ----------
+    text
+        The text.
+
+    Returns
+    -------
+    str
+        A fingerprint of the text, its runs and its language evidence.
+    """
+
+    return prompt_hash(text.text, text.styles, text._language_key)
 
 
 def outline_request_size_before_verdicts(
@@ -3150,3 +3121,41 @@ def plan_assembly(  # noqa: PLR0913 - the document's sources and where answers a
             logger.info("Assembly: {name} reused", name=DOCUMENT_FILE_NAME)
         return dataclasses.replace(plan, saved=saved)
     return plan
+
+
+def source_document(document: DocumentFile) -> DocumentFile:
+    """Return the document as assembly wrote it, without its translation.
+
+    Parameters
+    ----------
+    document
+        The document, with or without a translation.
+
+    Returns
+    -------
+    DocumentFile
+        A copy with no translated texts, translation issues or translation record.
+    """
+
+    def source(text: Text) -> Text:
+        """Remove only the fields supplied by translation."""
+
+        return text.model_copy(
+            update={
+                "translation": None,
+                "translation_plain": None,
+                "translation_plain_styles": [],
+                "translation_styles": [],
+            }
+        )
+
+    return document.model_copy(
+        update={
+            "furniture": [map_texts(unit, source) for unit in document.furniture],
+            "issues": [
+                issue for issue in document.issues if issue.step != "translation"
+            ],
+            "translation": None,
+            "units": [map_texts(unit, source) for unit in document.units],
+        }
+    )

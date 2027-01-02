@@ -41,7 +41,7 @@ from pydelity.assembling.validators import (
     run_plain_checks,
 )
 from pydelity.proposing.schemas import MappingVerifierVerdict, ProposalVerifierVerdict
-from pydelity.providers.factory import _agent
+from pydelity.providers.factory import create_agent
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.review import AssemblyCheckName, CheckFailure
 from pydelity.translating.schemas import TranslationVerifierVerdict
@@ -142,7 +142,7 @@ def create_chain_agent(  # noqa: PLR0913 - the request's parts and checks
         The agent, to be run once.
     """
 
-    created: Agent[None, ChainAnswer] = _agent(
+    created: Agent[None, ChainAnswer] = create_agent(
         check_retries=check_retries,
         instructions=instructions,
         model=model,
@@ -214,7 +214,7 @@ def create_outline_agent(
         The agent, to be run once.
     """
 
-    created: Agent[None, OutlineAnswer] = _agent(
+    created: Agent[None, OutlineAnswer] = create_agent(
         check_retries=check_retries,
         instructions=instructions,
         model=model,
@@ -287,7 +287,7 @@ def create_plain_agent(
         The agent, to be run once.
     """
 
-    created: Agent[None, PlainAnswer] = _agent(
+    created: Agent[None, PlainAnswer] = create_agent(
         check_retries=check_retries,
         instructions=instructions,
         model=model,
@@ -383,7 +383,7 @@ def create_verifier_agent[  # noqa: PLR0913 - the request's parts and checks
         The agent, to be run once.
     """
 
-    created: Agent[None, VerdictT] = _agent(
+    created: Agent[None, VerdictT] = create_agent(
         check_retries=check_retries,
         instructions=instructions,
         model=model,

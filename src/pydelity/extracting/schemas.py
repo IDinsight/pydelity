@@ -27,7 +27,6 @@ with the same major ``schema_version`` still loads.
 
 # Standard Library
 from collections import Counter
-from collections.abc import Mapping
 from dataclasses import replace
 from datetime import datetime
 from typing import Annotated, ClassVar, Literal, Self, get_args
@@ -62,16 +61,16 @@ from pydelity.surveying.schemas import (
     Label,
     TextQuality,
 )
-from pydelity.utils.check_retries import _check_results, _kept_attempts
+from pydelity.utils.check_retries import kept_attempts, require_complete_checks
 from pydelity.utils.fingerprints import (
-    _Evidence,
-    _Origin,
-    _Outcome,
-    _RequestInputs,
+    FileOrigin,
+    RecordedOutcome,
+    RequestEvidence,
+    RequestInputs,
     fingerprint,
 )
 
-_MARKED_FIELD_TYPES = frozenset({"checkbox", "radio"})
+MARKED_FIELD_TYPES = frozenset({"checkbox", "radio"})
 
 # The order in which a page's columns of vertical text are read.
 type ColumnOrder = Literal["left_to_right", "right_to_left"]
@@ -117,42 +116,6 @@ type TextComparison = Literal[
 EXTRACTION_DECODER_VERSION = 1
 
 
-def _caption_page(
-    item: "AnswerItem | Item", *, context: "PageContext"
-) -> Literal["before", "after"] | None:
-    """Keep a caption's direction only if that page exists in the PDF."""
-
-    direction = item.caption_of_page
-    if item.role != ItemRole.CAPTION or direction is None:
-        return None
-    neighbor = context.page_index + (-1 if direction == "before" else 1)
-    return direction if 0 <= neighbor < context.page_count else None
-
-
-def _caption_targets(
-    item: "AnswerItem | Item", *, items: Mapping[str, "AnswerItem | Item"]
-) -> list[str]:
-    """Keep each local target once, using page refs on answers and IDs on files."""
-
-    if item.role != ItemRole.CAPTION:
-        return []
-    return [
-        ref
-        for ref in dict.fromkeys(item.caption_of or [])
-        if ref in items and items[ref].role != ItemRole.CAPTION
-    ]
-
-
-def _field_values(
-    field: "AnswerField | FieldContent",
-) -> tuple[bool | None, list[str]]:
-    """Keep only the mark or choices that the declared field type supports."""
-
-    checked = field.checked if field.field_type in _MARKED_FIELD_TYPES else None
-    options = field.options if field.field_type == "choice" else []
-    return checked, options
-
-
 class _Output(BaseModel):
     """Base for the models the model answers and the files pydelity writes."""
 
@@ -169,17 +132,6 @@ class _MistypedFigureCell(_Output):
     cell: StrictInt | StrictBool
     row: StrictInt | StrictBool
     table: str
-
-
-def _figure_decoder(answer: object) -> str | None:
-    """Identify the coordinate rules when an answer places a figure in a cell."""
-
-    page = answer.corrected if isinstance(answer, VerifierVerdict) else answer
-    if not isinstance(page, PageAnswer) or not any(
-        item.figure is not None and item.figure.cell is not None for item in page.items
-    ):
-        return None
-    return fingerprint({"extraction_decoder_version": EXTRACTION_DECODER_VERSION})
 
 
 class AnswerContainer(_Output):
@@ -1037,7 +989,7 @@ class PageFile(_Output):
             raise ValueError("The original must use the requested page format.")
         retries = self.inputs.settings.check_retries
         names = get_args(ExtractionCheckName.__value__)
-        _check_results(
+        require_complete_checks(
             attempts=original.attempts,
             checks=original.checks,
             names=names,
@@ -1049,13 +1001,13 @@ class PageFile(_Output):
             for failure in check.failures
         ):
             raise ValueError("An original check belongs to a different page.")
-        attempts = _kept_attempts(
+        attempts = kept_attempts(
             attempts=original.attempts, retries=retries, verification=self.verification
         )
-        _check_results(attempts=attempts, checks=self.checks, names=names)
+        require_complete_checks(attempts=attempts, checks=self.checks, names=names)
         return self
 
-    def _outcomes(self, origin: _Origin) -> list[_Outcome]:
+    def _outcomes(self, origin: FileOrigin) -> list[RecordedOutcome]:
         """List the extractor's answer and then its review."""
 
         index = self.page_index
@@ -1064,14 +1016,14 @@ class PageFile(_Output):
         inputs = self.inputs
         # Hint comparisons and crop settings belong to the page file. Each
         # model sees only the sections and views in its own request.
-        original = _Outcome(
+        original = RecordedOutcome(
             accepts=self._sent_views,
             answer=self.original.answer,
             attempts=self.original.attempts,
             context=[inputs.prompt_version, inputs.context.rotation, inputs.neighbors],
-            decoder_sha256=_figure_decoder(self.original.answer),
+            decoder_sha256=figure_decoder(self.original.answer),
             first=index,
-            inputs=origin._request(
+            inputs=origin.request(
                 agent="extractor", inputs=inputs, page_index=index, step="extraction"
             ),
             last=index,
@@ -1080,15 +1032,15 @@ class PageFile(_Output):
         return [
             original,
             *(
-                replace(review, decoder_sha256=_figure_decoder(review.answer))
-                for review in original._reviews(self.verification)
+                replace(review, decoder_sha256=figure_decoder(review.answer))
+                for review in original.reviews(self.verification)
             ),
         ]
 
-    def _sent_views(self, evidence: _Evidence, request: _RequestInputs) -> bool:
+    def _sent_views(self, evidence: RequestEvidence, request: RequestInputs) -> bool:
         """Check the page views and sections that this agent can receive."""
 
-        sections = evidence._sections
+        sections = evidence.sections
         if sections is None:
             return False
         kinds = Counter(sections)
@@ -1218,3 +1170,71 @@ class TextOnlyVerifierVerdict(VerifierVerdict):
     corrected: TextOnlyPageAnswer | None = described(  # ty: ignore[incompatible-mutable-override]
         VerifierVerdict, "corrected"
     )
+
+
+def caption_page(
+    item: "AnswerItem | Item", *, context: "PageContext"
+) -> Literal["before", "after"] | None:
+    """Keep a caption's direction only if that page exists in the PDF.
+
+    Parameters
+    ----------
+    item
+        The caption. Any other item gives ``None``.
+    context
+        The page's index and the number of pages.
+
+    Returns
+    -------
+    Literal["before", "after"] | None
+        The side the caption points to, or ``None``.
+    """
+
+    direction = item.caption_of_page
+    if item.role != ItemRole.CAPTION or direction is None:
+        return None
+    neighbor = context.page_index + (-1 if direction == "before" else 1)
+    return direction if 0 <= neighbor < context.page_count else None
+
+
+def field_values(
+    field: "AnswerField | FieldContent",
+) -> tuple[bool | None, list[str]]:
+    """Keep only the mark or choices that the declared field type supports.
+
+    Parameters
+    ----------
+    field
+        The form field.
+
+    Returns
+    -------
+    tuple[bool | None, list[str]]
+        Whether the field is marked, and the options it lists.
+    """
+
+    checked = field.checked if field.field_type in MARKED_FIELD_TYPES else None
+    options = field.options if field.field_type == "choice" else []
+    return checked, options
+
+
+def figure_decoder(answer: object) -> str | None:
+    """Identify the coordinate rules when an answer places a figure in a cell.
+
+    Parameters
+    ----------
+    answer
+        A page's answer, or the verifier's verdict on one.
+
+    Returns
+    -------
+    str | None
+        The digest of the rules, or ``None`` when no figure is in a cell.
+    """
+
+    page = answer.corrected if isinstance(answer, VerifierVerdict) else answer
+    if not isinstance(page, PageAnswer) or not any(
+        item.figure is not None and item.figure.cell is not None for item in page.items
+    ):
+        return None
+    return fingerprint({"extraction_decoder_version": EXTRACTION_DECODER_VERSION})

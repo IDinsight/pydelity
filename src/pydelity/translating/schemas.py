@@ -29,10 +29,10 @@ from pydelity.assembling.schemas import (
     PlainSent,
     TranslationCheckResult,
     TranslationSettings,
-    _wording_outcomes,
+    wording_outcomes,
 )
 from pydelity.styles import Hidden, StylePiece, described
-from pydelity.utils.fingerprints import _Origin, _Outcome
+from pydelity.utils.fingerprints import FileOrigin, RecordedOutcome
 
 
 class _Output(BaseModel):
@@ -144,10 +144,10 @@ class TranslationAnswerFile(_Output):
             return self.answer
         return verification.verdict.corrected or self.answer
 
-    def _outcomes(self, origin: _Origin) -> list[_Outcome]:
+    def _outcomes(self, origin: FileOrigin) -> list[RecordedOutcome]:
         """List the translator's answer and then its review."""
 
-        return _wording_outcomes(self, agent="translator", origin=origin)
+        return wording_outcomes(self, agent="translator", origin=origin)
 
 
 # The text-only translation classes, which the translator and its verifier answer with

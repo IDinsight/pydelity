@@ -28,20 +28,20 @@ from pydantic_ai.profiles.openai import openai_model_profile
 # Package Library
 from pydelity.config.loading import read_api_key
 from pydelity.config.schemas import Config
-from pydelity.costs.accounting import _Attempt, _Journal
+from pydelity.costs.accounting import Journal, RequestAttempt
 from pydelity.costs.pricing import price_usage
 from pydelity.costs.schemas import (
     Accounting,
     AccountingSummary,
+    ChainTarget,
     CostEstimate,
+    Growth,
+    Job,
+    JobTarget,
     MaxCostCheck,
     MaxCostWarning,
+    RequestCost,
     StepEstimate,
-    _ChainTarget,
-    _Growth,
-    _Job,
-    _JobTarget,
-    _RequestCost,
 )
 from pydelity.errors import (
     BudgetExceededError,
@@ -50,7 +50,7 @@ from pydelity.errors import (
 )
 from pydelity.providers.profiles import parse_model
 from pydelity.utils.coroutines import run_in_daemon_thread, warn
-from pydelity.utils.fingerprints import _RequestInputs
+from pydelity.utils.fingerprints import RequestInputs
 from pydelity.utils.pdf import PdfInfo, PdfRange
 
 # A split needs two windows that share the page where the chain continues.
@@ -155,7 +155,7 @@ type OverMaxCostDecision = Callable[[MaxCostWarning], bool]
 
 
 @dataclass(frozen=True)
-class _Approval:
+class ApprovedWork:
     """Keep the work that was shown and accepted. Nothing changes it afterward."""
 
     config: Config
@@ -167,24 +167,24 @@ class _Approval:
 
 
 @dataclass(frozen=True)
-class _Replacement:
+class ReplacementRequest:
     """One additional invocation after a disclosed transport or context change."""
 
     estimate: StepEstimate
-    growth: _Growth
+    growth: Growth
     reason: str
 
 
 @dataclass(eq=False, kw_only=True)
-class _Invocation:
+class AgentInvocation:
     """Follow one agent run from its first attempt to its last retry.
 
     Compare invocations by identity, since two of them can ask the same question.
     """
 
     fingerprint: str
-    job: _Job
-    replacement: _Replacement | None = None
+    job: Job
+    replacement: ReplacementRequest | None = None
     sent: int = 0
 
 
@@ -192,33 +192,24 @@ class _Invocation:
 class _RequestSize:
     """A measured request or a rough estimate made before its job is known."""
 
-    _job: _Job | None = field(compare=False, default=None, repr=False)
+    job: Job | None = field(compare=False, default=None, repr=False)
 
     def _cost(
         self,
         expected_usd: Decimal | None,
         *,
         deferred: bool = False,
-        growth: _Growth | None = None,
+        growth: Growth | None = None,
         review: bool = False,
-    ) -> _RequestCost:
+    ) -> RequestCost:
         """Keep a review on the same page and target as its producer."""
 
-        job = self._job
+        job = self.job
         if review and job is not None:
             job = replace(job, agent="verifier")
-        return _RequestCost(
+        return RequestCost(
             deferred=deferred, expected_usd=expected_usd, growth=growth, job=job
         )
-
-
-@dataclass(frozen=True, kw_only=True)
-class _SurveyRequestSize(_RequestSize):
-    """Prompt lengths for one whole survey or range, omitting saved roles."""
-
-    page_count: int
-    prompt_chars: int | None
-    verifier_chars: int | None
 
 
 @dataclass(frozen=True)
@@ -245,31 +236,31 @@ class _Plan:
         """Start without any approved work."""
 
         self.held = Decimal(0)
-        self._admitted: set[_Invocation] = set()
-        self._approval: _Approval | None = None
+        self._admitted: set[AgentInvocation] = set()
+        self.approval: ApprovedWork | None = None
         self._chains: dict[str, tuple[int, ...]] = {}
-        self._completed: set[tuple[_Job, str]] = set()
-        self._later: tuple[_RequestCost, ...] = ()
+        self._completed: set[tuple[Job, str]] = set()
+        self._later: tuple[RequestCost, ...] = ()
         self._remaining: dict[str, StepEstimate] = {}
-        self._started: set[tuple[_Job, _Growth | None]] = set()
+        self._started: set[tuple[Job, Growth | None]] = set()
         self._step = ""
-        self._unsent: dict[_Job, _Unsent] = {}
+        self._unsent: dict[Job, _Unsent] = {}
         self._used = 0
 
     @property
-    def _bounds(self) -> _Approval:
+    def _bounds(self) -> ApprovedWork:
         """Fail closed even if a caller skipped the spending decision."""
 
-        if self._approval is None:
-            raise _outside_plan()
-        return self._approval
+        if self.approval is None:
+            raise outside_plan()
+        return self.approval
 
-    def _admit(self, invocation: _Invocation) -> None:
+    def _admit(self, invocation: AgentInvocation) -> None:
         """Consume one job or one of that invocation's own check retries."""
 
         key = invocation.job, invocation.fingerprint
         if invocation.sent >= self._limit() or key in self._completed:
-            raise _outside_plan()
+            raise outside_plan()
         if invocation.sent:
             self._check_admitted(invocation)
         else:
@@ -277,17 +268,11 @@ class _Plan:
             self._admitted.add(invocation)
         invocation.sent += 1
 
-    def _approve(self, approval: _Approval) -> None:
-        """Bind the run to the decision. Its steps become the remaining work."""
-
-        self._approval = approval
-        self._remaining = dict(approval.steps)
-
-    def _check_admitted(self, invocation: _Invocation) -> None:
+    def _check_admitted(self, invocation: AgentInvocation) -> None:
         """Reject an invocation retired by a revised plan."""
 
         if invocation not in self._admitted:
-            raise _outside_plan()
+            raise outside_plan()
 
     def _check_growth(self, estimate: StepEstimate) -> None:
         """Compare each kind of invocation with the decision for this step."""
@@ -296,42 +281,30 @@ class _Plan:
         used = self._used if estimate.name == self._step else 0
         total = used + estimate.planned_requests
         if original.requests_max is not None and total > original.requests_max:
-            raise _outside_plan()
+            raise outside_plan()
 
         # A saved review can replace a producer. Spare calls for one kind of
         # work cannot authorize a different kind, even at the same total.
         before = Counter(cost.growth for cost in original._work)
         after = Counter(cost.growth for cost in estimate._work)
         if any(growth not in original._growth for growth in after - before):
-            raise _outside_plan()
+            raise outside_plan()
 
-    def _check_replacement(self, job: _Job, *, growth: _Growth) -> None:
+    def _check_replacement(self, job: Job, *, growth: Growth) -> None:
         """Allow only the disclosed alternatives for this job or its child ranges."""
 
         unsent = self._unsent.get(job)
-        if growth in (_Growth.PDF_TRANSPORT, _Growth.TEXT_FALLBACK):
+        if growth in (Growth.PDF_TRANSPORT, Growth.TEXT_FALLBACK):
             eligible = self._has_started(job)
-        elif growth is _Growth.SURVEY_RANGES:
+        elif growth is Growth.SURVEY_RANGES:
             eligible = unsent is not None and unsent.split
         else:
             # A chain's first windows can already be in the plan.
-            eligible = growth is _Growth.CHAIN_WINDOWS and unsent is not None
+            eligible = growth is Growth.CHAIN_WINDOWS and unsent is not None
         if not eligible or growth not in self._bounds.steps[self._step]._growth:
-            raise _outside_plan()
+            raise outside_plan()
 
-    def _check_source(
-        self, *, model: str, pdf: PdfInfo | None, run_id: str, step: str
-    ) -> None:
-        """Require the approved run, model and PDF before an upload or a request."""
-
-        approval = self._bounds
-        if run_id != approval.run_id or step != self._step:
-            raise _outside_plan()
-        source = approval.pdf if step in ("survey", "schema", "assembly") else None
-        if model != approval.steps[step].model or pdf != source:
-            raise _outside_plan()
-
-    def _check_targets(self, jobs: Iterable[_Job]) -> None:
+    def _check_targets(self, jobs: Iterable[Job]) -> None:
         """Respect page selection and the enabled roles for each concrete plan."""
 
         approval = self._bounds
@@ -344,26 +317,26 @@ class _Plan:
                 or (job.agent == "verifier" and not approval.steps[self._step].verifier)
                 or (job.agent == "simplifier" and not approval.config.plain_text)
             ):
-                raise _outside_plan()
+                raise outside_plan()
 
-    def _check_window(self, job: _Job) -> None:
+    def _check_window(self, job: Job) -> None:
         """Limit a split to a planned chain and its original pages."""
 
         window = job.target
-        if not isinstance(window, _ChainTarget) or window.last is None:
-            raise _outside_plan()
+        if not isinstance(window, ChainTarget) or window.last is None:
+            raise outside_plan()
         pages = self._chains.get(window.unit, ())
         if (
             window.first not in pages
             or window.last not in pages
             or window.last <= window.first
         ):
-            raise _outside_plan()
+            raise outside_plan()
 
-    def _drop_review(self, target: _JobTarget) -> None:
+    def _drop_review(self, target: JobTarget) -> None:
         """Remove only this review from the original or split forecast."""
 
-        self._unsent.pop(_Job(agent="verifier", step=self._step, target=target), None)
+        self._unsent.pop(Job(agent="verifier", step=self._step, target=target), None)
 
     def _end_windows(self, unit: str) -> None:
         """Drop unsent windows when a chain stops at an earlier answer."""
@@ -371,7 +344,7 @@ class _Plan:
         for job in list(self._unsent):
             target = job.target
             if (
-                isinstance(target, _ChainTarget)
+                isinstance(target, ChainTarget)
                 and target.unit == unit
                 and target.last is not None
             ):
@@ -388,37 +361,10 @@ class _Plan:
             ]
         )
 
-    def _finish(self, invocation: _Invocation, *, attempts: int) -> None:
-        """Match the accepted result to the actual sends admitted for this job."""
-
-        key = invocation.job, invocation.fingerprint
-        self._check_admitted(invocation)
-        if key in self._completed or invocation.sent != attempts:
-            raise _outside_plan()
-        self._completed.add(key)
-
-    def _has_started(self, job: _Job) -> bool:
+    def _has_started(self, job: Job) -> bool:
         """Tell whether the job was sent, for any reason, since the last plan."""
 
         return any(started == job for started, _ in self._started)
-
-    def _inputs(self, *, job: _Job, pages: PdfRange | None) -> _RequestInputs:
-        """Keep the selected source even for agents that receive only text."""
-
-        approval = self._bounds
-        return _RequestInputs(
-            agent=job.agent,
-            bounds=None if pages is None else (pages.first, pages.last),
-            check_retries=self._limit() - 1,
-            model=approval.steps[self._step].model,
-            page_index=job.target.page_index,
-            pdf_sha256=approval.pdf.sha256,
-            recover_obscured=None
-            if self._step == "survey"
-            else approval.recover_obscured,
-            step=job.step,
-            target=job.target.name,
-        )
 
     def _limit(self) -> int:
         """Each job has one first attempt and the selected step's retries."""
@@ -427,17 +373,17 @@ class _Plan:
 
     def _prices(
         self, estimate: StepEstimate, *, split: bool = False
-    ) -> tuple[dict[_Job, _Unsent], tuple[_RequestCost, ...]]:
+    ) -> tuple[dict[Job, _Unsent], tuple[RequestCost, ...]]:
         """Separate dependent forecasts without relying on the order of requests."""
 
-        ready: dict[_Job, _Unsent] = {}
+        ready: dict[Job, _Unsent] = {}
         later = []
         for cost in estimate._work:
             if cost.job is None or cost.deferred:
                 later.append(cost)
             elif cost.job in ready:
                 # Keeping one of two prices would understate the forecast.
-                raise _outside_plan()
+                raise outside_plan()
             else:
                 ready[cost.job] = _Unsent(expected_usd=cost.expected_usd, split=split)
         self._check_targets(ready)
@@ -468,22 +414,15 @@ class _Plan:
             or estimate.name != self._step
             or estimate.model != self._bounds.steps[self._step].model
         ):
-            raise _outside_plan()
+            raise outside_plan()
         prices, later = self._prices(estimate, split=True)
         ranges = {job for job, unsent in self._unsent.items() if unsent.split}
         if later or not prices.keys() <= ranges:
-            raise _outside_plan()
+            raise outside_plan()
         if all(self._unsent[job] == price for job, price in prices.items()):
             return False
         self._unsent.update(prices)
         return True
-
-    def _reviews(self, step: str) -> int:
-        """Count each completed review once across retries and fallbacks."""
-
-        return sum(
-            job.step == step and job.agent == "verifier" for job, _ in self._completed
-        )
 
     def _revise(self, estimate: StepEstimate) -> bool:
         """Replace an unspent forecast only within the original disclosure."""
@@ -493,14 +432,14 @@ class _Plan:
         if original is None:
             if estimate.reused:
                 return False
-            raise _outside_plan()
+            raise outside_plan()
         if estimate.model != original.model or (
             estimate.verifier and not original.verifier
         ):
-            raise _outside_plan()
+            raise outside_plan()
         previous = self._remaining.get(name)
         if previous is None and self._step != name:
-            raise _outside_plan()
+            raise outside_plan()
         self._check_growth(estimate)
         self._admitted.clear()
         self._later = ()
@@ -512,7 +451,7 @@ class _Plan:
         """Admit only the priced jobs ready at this point in the step."""
 
         if step not in self._remaining:
-            raise _outside_plan()
+            raise outside_plan()
         forecast = self._remaining.pop(step)
         self._check_growth(forecast)
         if step != self._step:
@@ -526,16 +465,16 @@ class _Plan:
 
     def _split(
         self,
-        parent: _Job,
+        parent: Job,
         *,
         children: StepEstimate,
-        review_targets: Sequence[_JobTarget] = (),
+        review_targets: Sequence[JobTarget] = (),
     ) -> StepEstimate:
         """Replace the affected reviews and price the new ranges or windows."""
 
         step = self._bounds.steps[self._step]
         growth = (
-            _Growth.SURVEY_RANGES if self._step == "survey" else _Growth.CHAIN_WINDOWS
+            Growth.SURVEY_RANGES if self._step == "survey" else Growth.CHAIN_WINDOWS
         )
         if (
             children.name != self._step
@@ -543,21 +482,21 @@ class _Plan:
             or growth not in step._growth
             or not self._has_started(parent)
         ):
-            raise _outside_plan()
+            raise outside_plan()
 
         prices, later = self._prices(children, split=True)
         if later:
-            raise _outside_plan()
+            raise outside_plan()
         for target in review_targets or (parent.target,):
             self._drop_review(target)
-        if isinstance(parent.target, _ChainTarget):
+        if isinstance(parent.target, ChainTarget):
             for job in prices:
                 self._check_window(job)
             # A chain supplies its entire remaining forecast after each
             # change. Replace it under the same lock as the new prices.
             self._end_windows(parent.target.unit)
         self._unsent.update(prices)
-        return _step_estimate(
+        return step_estimate(
             check_retries=self._limit() - 1,
             growth=[growth],
             model=step.model,
@@ -566,23 +505,77 @@ class _Plan:
             work=children._work,
         )
 
-    def _start(self, invocation: _Invocation) -> None:
+    def _start(self, invocation: AgentInvocation) -> None:
         """Move one job out of the forecast, once for each reason to send it."""
 
         job, replacement = invocation.job, invocation.replacement
         growth = None if replacement is None else replacement.growth
         unsent = self._unsent.get(job)
         if (job, growth) in self._started:
-            raise _outside_plan()
+            raise outside_plan()
         if growth is not None:
             self._check_replacement(job, growth=growth)
         elif unsent is None or unsent.split:
-            raise _outside_plan()
+            raise outside_plan()
         if unsent is not None:
             del self._unsent[job]
             if not unsent.split:
                 self._used += self._limit()
         self._started.add((job, growth))
+
+    def approve(self, approval: ApprovedWork) -> None:
+        """Bind the run to the decision. Its steps become the remaining work."""
+
+        self.approval = approval
+        self._remaining = dict(approval.steps)
+
+    def check_source(
+        self, *, model: str, pdf: PdfInfo | None, run_id: str, step: str
+    ) -> None:
+        """Require the approved run, model and PDF before an upload or a request."""
+
+        approval = self._bounds
+        if run_id != approval.run_id or step != self._step:
+            raise outside_plan()
+        source = approval.pdf if step in ("survey", "schema", "assembly") else None
+        if model != approval.steps[step].model or pdf != source:
+            raise outside_plan()
+
+    def finish(self, invocation: AgentInvocation, *, attempts: int) -> None:
+        """Match the accepted result to the actual sends admitted for this job."""
+
+        key = invocation.job, invocation.fingerprint
+        self._check_admitted(invocation)
+        if key in self._completed or invocation.sent != attempts:
+            raise outside_plan()
+        self._completed.add(key)
+
+    def inputs(self, *, job: Job, pages: PdfRange | None) -> RequestInputs:
+        """Keep the selected source even for agents that receive only text."""
+
+        approval = self._bounds
+        return RequestInputs(
+            agent=job.agent,
+            bounds=None if pages is None else (pages.first, pages.last),
+            check_retries=self._limit() - 1,
+            model=approval.steps[self._step].model,
+            page_index=job.target.page_index,
+            pdf_sha256=approval.pdf.sha256,
+            # Both recovery settings share the survey. Naming one would pay for the
+            # survey again under the other.
+            recover_obscured=None
+            if self._step == "survey"
+            else approval.recover_obscured,
+            step=job.step,
+            target=job.target.name,
+        )
+
+    def reviews(self, step: str) -> int:
+        """Count each completed review once across retries and fallbacks."""
+
+        return sum(
+            job.step == step and job.agent == "verifier" for job, _ in self._completed
+        )
 
 
 def _assembly_growth(
@@ -591,23 +584,23 @@ def _assembly_growth(
     changing_links: bool,
     outline: bool,
     plain_text: bool,
-) -> list[_Growth]:
+) -> list[Growth]:
     """List how break decisions and joined units can change later requests."""
 
     growth = []
     if changing_links:
-        growth.append(_Growth.CHAIN_COUNT)
+        growth.append(Growth.CHAIN_COUNT)
     if changing_links or any(
         chain.images >= _MIN_CHAIN_PAGES_TO_SPLIT for chain in chains
     ):
-        growth.append(_Growth.CHAIN_WINDOWS)
+        growth.append(Growth.CHAIN_WINDOWS)
     if changing_links or chains:
         if outline:
-            growth.append(_Growth.JOINED_OUTLINE)
+            growth.append(Growth.JOINED_OUTLINE)
         if plain_text:
-            growth.append(_Growth.JOINED_PLAIN)
+            growth.append(Growth.JOINED_PLAIN)
     if outline:
-        growth.extend([_Growth.PDF_TRANSPORT, _Growth.TEXT_FALLBACK])
+        growth.extend([Growth.PDF_TRANSPORT, Growth.TEXT_FALLBACK])
     return growth
 
 
@@ -653,112 +646,6 @@ def _cache_retention(model: str) -> str | None:
     ):
         return "30-minute"
     return None
-
-
-def _conditional_batches(config: Config) -> list[_Growth]:
-    """Disclose dependent plain requests even when a translation is reused for now."""
-
-    return (
-        [_Growth.TRANSLATION_BATCHES, _Growth.TRANSLATED_PLAIN]
-        if config.plain_text
-        else [_Growth.TRANSLATION_BATCHES]
-    )
-
-
-def _conditional_schema(schema: StepEstimate, *, config: Config) -> StepEstimate:
-    """Allow for a changed document invalidating a saved proposal or mapping."""
-
-    return schema._conditional(
-        [_Growth.CHANGED_SCHEMA, _Growth.PDF_TRANSPORT, _Growth.TEXT_FALLBACK],
-        verify=config.verify_schema,
-    )
-
-
-def _dependent_estimates(
-    *, config: Config, steps: Sequence[StepEstimate]
-) -> list[StepEstimate]:
-    """Mark work that depends on preliminary results in this run.
-
-    An independent break judgment can change an otherwise reusable document.
-    Schema and projection use its source text, so translation corrections do
-    not invalidate either one.
-    """
-
-    planned = {step.name: step for step in steps}
-    extraction = planned.get("extraction")
-    breaks = planned.get("page_breaks")
-    assembly = planned.get("assembly")
-    if extraction and extraction.conditions and breaks:
-        breaks = breaks._conditional(
-            [_Growth.CHANGED_BREAKS], verify=config.verify_page_breaks
-        )
-        planned["page_breaks"] = breaks
-
-    growth = []
-    if breaks and breaks.verifier:
-        growth.append(_Growth.BREAK_DISAGREEMENT)
-    if extraction and extraction.conditions:
-        growth.append(_Growth.CHANGED_ASSEMBLY)
-    if assembly and growth:
-        growth.extend(
-            _assembly_growth(
-                chains=(),
-                changing_links=breaks is not None,
-                outline=True,
-                plain_text=config.plain_text,
-            )
-        )
-        assembly = assembly._conditional(growth, verify=config.verify_assembly)
-        planned["assembly"] = assembly
-        if translation := planned.get("translation"):
-            planned["translation"] = translation._conditional(
-                _conditional_batches(config), verify=config.verify_translation
-            )
-
-    schema = planned.get("schema")
-    if schema and assembly and assembly.conditions:
-        schema = _conditional_schema(schema, config=config)
-        planned["schema"] = schema
-    projection = planned.get("projection")
-    if projection and schema and not schema.reused:
-        planned["projection"] = projection._conditional(
-            [_Growth.PROJECTION_WINDOWS], verify=config.verify_projection
-        )
-    return list(planned.values())
-
-
-def _format_accounting(group: AccountingSummary | None, *, folder: bool = False) -> str:
-    """Identify an incomplete subtotal even when the ledger has no rows."""
-
-    if group is None:
-        return "no requests"
-    if not group._incomplete():
-        return format_usd(
-            group.cost_usd,
-            requests=None if folder else group.requests,
-            unpriced=group.unpriced_requests,
-        )
-
-    amount = format_usd(group.cost_usd, unpriced=group.unpriced_requests)
-    parts = [
-        f"known subtotal {amount}",
-        f"{group.requests} confirmed response{'' if group.requests == 1 else 's'}",
-    ]
-    if group.unresolved_attempts:
-        count = group.unresolved_attempts
-        parts.append(f"{count} unresolved attempt{'' if count == 1 else 's'}")
-    if group.history_incomplete:
-        parts.append("incomplete history")
-    if group.missing_responses:
-        count = group.missing_responses
-        parts.append(f"{count} missing response{'' if count == 1 else 's'}")
-    if (
-        group.missing_responses
-        or group.missing_cost_usd
-        or group.missing_unpriced_requests
-    ):
-        parts.append(_missing_charges(group))
-    return ", ".join(parts)
 
 
 def _log_revision(estimate: StepEstimate, *, reason: str) -> None:
@@ -827,76 +714,6 @@ def _over_message(
     )
 
 
-def _outside_plan() -> "SpendDeclinedError":
-    """Stop before any unapproved request, with a safe message for the run record."""
-
-    return SpendDeclinedError(
-        "Stopped before a request outside the confirmed plan. "
-        "Resume with overwrite off and review the new estimate before spending."
-    )._for_display()
-
-
-def _price(  # noqa: PLR0913 - expected usage and cache policy
-    *,
-    cache_read_tokens: int = 0,
-    cold: bool = True,
-    config: Config,
-    input_tokens: int,
-    model: str,
-    output_tokens: int,
-    uncached_tokens: int = 0,
-) -> Decimal | None:
-    """Price one request's token counts.
-
-    Parameters
-    ----------
-    cache_read_tokens
-        The request's input tokens read from the prompt cache, counted in
-        `input_tokens` too.
-    cold
-        Count new input through the cache point as a write when supported.
-    config
-        The run's settings, for any price overrides.
-    input_tokens
-        The request's input tokens, cache reads included.
-    model
-        The model, as ``<provider>:<model-id>``.
-    output_tokens
-        The answer's output tokens.
-    uncached_tokens
-        Input after the cache marker, charged at the ordinary rate.
-
-    Returns
-    -------
-    Decimal | None
-        The cost in US dollars, or ``None`` when no price is known for the model.
-    """
-
-    writes = cold and _cache_retention(model) is not None
-    return price_usage(
-        cache_read_tokens=cache_read_tokens,
-        cache_write_tokens=input_tokens - cache_read_tokens - uncached_tokens
-        if writes
-        else 0,
-        input_tokens=input_tokens,
-        model=model,
-        output_tokens=output_tokens,
-        overrides=config.advanced.models,
-    )
-
-
-def _progress_cost(spent: AccountingSummary) -> str:
-    """Describe the settled requests for a survey, page or page break."""
-
-    count = spent.requests
-    if spent.unpriced_requests:
-        return format_usd(
-            spent.cost_usd, requests=count, unpriced=spent.unpriced_requests
-        )
-    noun = "request" if count == 1 else "requests"
-    return f"{format_usd(spent.cost_usd)} for {count} {noun}"
-
-
 def _projection(
     history: Accounting, *, pending: Decimal | None, reserved: Decimal = Decimal(0)
 ) -> Decimal | None:
@@ -931,36 +748,6 @@ def _share_of(cost: Decimal | None, share: Decimal) -> Decimal | None:
     """
 
     return None if cost is None else cost * share
-
-
-def _step_estimate(  # noqa: PLR0913 - the step, its pending work and its settings
-    *,
-    breaks: int | None = None,
-    check_retries: int,
-    growth: Sequence[_Growth] = (),
-    model: str,
-    name: str,
-    pages: int | None = None,
-    verify: bool,
-    work: Sequence[_RequestCost],
-) -> StepEstimate:
-    """Count each priced or unpriced first attempt with its own check retries."""
-
-    planned = len(work) * (1 + check_retries)
-    estimate = StepEstimate(
-        breaks=breaks,
-        conditions=[],
-        expected_usd=_sum_or_none([cost.expected_usd for cost in work]),
-        model=model,
-        name=name,
-        pages=pages,
-        planned_requests=planned,
-        requests_max=planned,
-        reused=planned == 0,
-        verifier=verify and planned > 0,
-    )._conditional(growth, verify=verify)
-    estimate._work = tuple(work)
-    return estimate
 
 
 def _stopped_error(max_cost: Decimal) -> BudgetExceededError:
@@ -1003,60 +790,6 @@ def _sum_or_none(costs: Sequence[Decimal | None]) -> Decimal | None:
     if any(cost is None for cost in costs):
         return None
     return sum((cost for cost in costs if cost is not None), Decimal(0))
-
-
-def _survey_estimate(
-    *,
-    config: Config,
-    requests: Sequence[_SurveyRequestSize],
-    split: bool,
-) -> StepEstimate:
-    """Price each pending range, including the proposal in a review alone."""
-
-    model = config.survey_model.setting
-    settings = config.advanced.survey
-    longest = settings.max_output_tokens
-    growth = [_Growth.PDF_TRANSPORT] if requests else []
-    if any(size.page_count > 1 for size in requests):
-        growth.append(_Growth.SURVEY_RANGES)
-    if requests and split:
-        growth.append(_Growth.SURVEY_PREFIX)
-
-    work = []
-    kind = _Growth.SURVEY_PREFIX if split else None
-    for size in requests:
-        pdf_tokens = size.page_count * config.survey_model.profile.pdf_tokens_per_page
-        answer = 0
-        if size.prompt_chars is not None:
-            answer = min(longest, TYPICAL_OUTPUT_TOKENS)
-            price = _price(
-                config=config,
-                input_tokens=pdf_tokens
-                + math.ceil(size.prompt_chars / PROMPT_CHARS_PER_TOKEN),
-                model=model,
-                output_tokens=answer,
-            )
-            work.append(size._cost(expected_usd=price, growth=kind))
-        if size.verifier_chars is not None:
-            chars = size.verifier_chars
-            price = _price(
-                config=config,
-                input_tokens=pdf_tokens
-                + math.ceil(chars / PROMPT_CHARS_PER_TOKEN)
-                + answer,
-                model=model,
-                output_tokens=min(longest, TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS),
-            )
-            work.append(size._cost(expected_usd=price, growth=kind, review=True))
-
-    return _step_estimate(
-        check_retries=settings.check_retries,
-        growth=growth,
-        model=model,
-        name="survey",
-        verify=config.verify_survey,
-        work=work,
-    )
 
 
 def _unpriced_message(model: str) -> str:
@@ -1116,12 +849,12 @@ class AssemblyRequestSize(_RequestSize):
         cold: bool = True,
         config: Config,
         deferred: bool = False,
-        growth: _Growth,
+        growth: Growth,
         input_tokens: int,
         model: str,
         share: Decimal | None = None,
         verify: bool,
-    ) -> list[_RequestCost]:
+    ) -> list[RequestCost]:
         """Price a producer and its review, or just the review of a saved answer."""
 
         work = []
@@ -1129,7 +862,7 @@ class AssemblyRequestSize(_RequestSize):
             if (review and not verify) or (not review and self.answered):
                 continue
             extra = self.review_tokens(answer) if review else 0
-            price = _price(
+            price = price_tokens(
                 cold=cold,
                 config=config,
                 input_tokens=input_tokens + extra,
@@ -1239,31 +972,22 @@ class SpendGuard:
         self,
         *,
         decide: OverMaxCostDecision,
+        journal: Journal | None = None,
         ledger_path: Path,
         max_cost: Decimal | None,
-        _journal: _Journal | None = None,
     ) -> None:
         """Set up the guard for one run, reading the ledger unless a run already did."""
 
         self._decide = decide
         self._declined = False
-        self._journal = _journal or _Journal(ledger_path=ledger_path)
-        self._lock = self._journal._lock
+        self._journal = journal or Journal(ledger_path=ledger_path)
+        self.lock = self._journal.lock
         self._max_cost = max_cost
-        self._plan = _Plan()
+        self.plan = _Plan()
         self._stopped = False
         self._unpriced: set[str] = set()
         self.allowed = False
         self.warnings: list[MaxCostWarning] = []
-
-    def _approved(self) -> _Plan:
-        """Return the plan while its approval still allows new requests."""
-
-        if self._declined and self._max_cost is not None:
-            raise _stopped_error(self._max_cost)
-        if self._stopped or self._plan._approval is None:
-            raise _outside_plan()
-        return self._plan
 
     async def _check_change(
         self, estimates: Sequence[StepEstimate], *, reason: str
@@ -1280,7 +1004,7 @@ class SpendGuard:
             await self._pass_or_ask(
                 check="plan",
                 max_cost=self._max_cost,
-                upper_bound_usd=self._approved()._expected(),
+                upper_bound_usd=self.approved()._expected(),
             )
 
     def _disclose(self, estimate: StepEstimate, *, reason: str) -> None:
@@ -1294,59 +1018,6 @@ class SpendGuard:
             self.warn_unpriced(
                 message=_unpriced_message(estimate.model), model=estimate.model
             )
-
-    @asynccontextmanager
-    async def _dispatch(
-        self,
-        *,
-        check: Callable[[], None],
-        invocation: _Invocation,
-        run_id: str,
-        upper_bound_usd: Decimal | None,
-    ) -> AsyncGenerator[_Attempt]:
-        """Recheck any settlement between the initial reservation and dispatch."""
-
-        def still_approved() -> None:
-            """Notice a refusal, a cancellation or an expired upload during a wait."""
-
-            self._approved()._check_admitted(invocation)
-            check()
-
-        async with self.reserve(upper_bound_usd, _invocation=invocation):
-            # Give queued requests a chance to reserve before any of them
-            # sends. A denial can then stop the whole group without a charge.
-            prior = self._journal._last
-            async with self._lock:
-                if (
-                    prior is not self._journal._last
-                    and self._max_cost is not None
-                    and not self.allowed
-                ):
-                    # The outstanding holds already include this request.
-                    await self._pass_or_ask(
-                        check="request",
-                        max_cost=self._max_cost,
-                        upper_bound_usd=Decimal(0),
-                    )
-                attempt = await self._journal._register(
-                    check=still_approved, run_id=run_id, step=invocation.job.step
-                )
-            try:
-                yield attempt
-            finally:
-                if self._journal._release(attempt):
-                    warn(
-                        "Spend history is incomplete. A request ended without a "
-                        "confirmed response or rejection.",
-                        code="incomplete_accounting",
-                        details={"unresolved_attempts": 1},
-                    )
-
-    async def _end_windows(self, unit: str) -> None:
-        """Remove a stopped chain's remaining costs before other jobs reserve."""
-
-        async with self._lock:
-            self._approved()._end_windows(unit)
 
     async def _pass_or_ask(
         self, *, check: MaxCostCheck, max_cost: Decimal, upper_bound_usd: Decimal | None
@@ -1374,15 +1045,15 @@ class SpendGuard:
 
         if self._declined:
             raise _stopped_error(max_cost)
-        history = self._journal._admission()
+        history = self._journal.admission()
         spent = history.cost_usd
         projected = _projection(
-            history, pending=upper_bound_usd, reserved=self._plan.held
+            history, pending=upper_bound_usd, reserved=self.plan.held
         )
-        if check == "request" and self._plan._approval is not None:
+        if check == "request" and self.plan.approval is not None:
             # Only unsent jobs remain in the forecast. Keep the reservation
             # warning if the holds alone already exceed the limit.
-            forecast = _sum_or_none([projected, self._approved()._expected()])
+            forecast = _sum_or_none([projected, self.approved()._expected()])
             if projected is not None and (projected <= max_cost or forecast is None):
                 check = "plan"
                 projected = forecast
@@ -1415,80 +1086,14 @@ class SpendGuard:
             # Cancellation or an error in the callback also closes admission.
             self._declined = not self.allowed
 
-    async def _reprice_ranges(self, estimate: StepEstimate) -> None:
-        """Check revised split prices before reserving the next request."""
+    def approved(self) -> _Plan:
+        """Return the plan while its approval still allows new requests."""
 
-        async with self._lock:
-            changed = self._approved()._reprice_ranges(estimate)
-            # The next reservation checks the actual request. A separate
-            # forecast matters when other changed prices will remain.
-            if changed and len(estimate._work) > 1:
-                await self._check_change(
-                    estimates=[estimate],
-                    reason="Rechecking survey ranges after an answer",
-                )
-
-    async def _reuse_review(self, target: _JobTarget) -> None:
-        """Stop pricing a saved verdict once the fresh answer matches it."""
-
-        async with self._lock:
-            self._approved()._drop_review(target)
-
-    async def _revise(
-        self,
-        estimate: StepEstimate,
-        *,
-        following: Sequence[StepEstimate] = (),
-        reason: str,
-    ) -> None:
-        """Refresh the current step and its dependents before any new spend.
-
-        Before the first spending decision there is no forecast to correct.
-        """
-
-        if self._plan._approval is None:
-            return
-        async with self._lock:
-            changed = self._approved()._refresh(estimate, following=following)
-            await self._check_change(changed, reason=reason)
-
-    async def _select(
-        self,
-        *,
-        chains: dict[str, tuple[int, ...]] | None = None,
-        estimate: StepEstimate | None = None,
-        reason: str = "",
-        step: str,
-    ) -> None:
-        """Select concrete work before the step starts concurrent requests."""
-
-        async with self._lock:
-            plan = self._approved()
-            changed = estimate is not None and plan._revise(estimate)
-            plan._select(chains=chains, step=step)
-            if changed and estimate is not None:
-                await self._check_change([estimate], reason=reason)
-
-    async def _split(
-        self,
-        parent: _Job,
-        *,
-        children: StepEstimate,
-        review_targets: Sequence[_JobTarget] = (),
-    ) -> None:
-        """Check the forecast before sending any new range or window."""
-
-        async with self._lock:
-            estimate = self._approved()._split(
-                children=children, parent=parent, review_targets=review_targets
-            )
-            if estimate.name == "survey":
-                reason = "Splitting the survey into two page ranges"
-            elif parent.agent == "verifier":
-                reason = "Continuing the chain after a window correction"
-            else:
-                reason = "Updating the remaining chain windows"
-            await self._check_change([estimate], reason=reason)
+        if self._declined and self._max_cost is not None:
+            raise _stopped_error(self._max_cost)
+        if self._stopped or self.plan.approval is None:
+            raise outside_plan()
+        return self.plan
 
     async def check(
         self, *, check: MaxCostCheck, upper_bound_usd: Decimal | None
@@ -1515,7 +1120,7 @@ class SpendGuard:
 
         if self._max_cost is None or self.allowed:
             return
-        async with self._lock:
+        async with self.lock:
             if not self.allowed:
                 await self._pass_or_ask(
                     check=check,
@@ -1524,11 +1129,77 @@ class SpendGuard:
                 )
 
     @asynccontextmanager
+    async def dispatch(
+        self,
+        *,
+        check: Callable[[], None],
+        invocation: AgentInvocation,
+        run_id: str,
+        upper_bound_usd: Decimal | None,
+    ) -> AsyncGenerator[RequestAttempt]:
+        """Recheck any settlement between the initial reservation and dispatch."""
+
+        def still_approved() -> None:
+            """Notice a refusal, a cancellation or an expired upload during a wait."""
+
+            self.approved()._check_admitted(invocation)
+            check()
+
+        async with self.reserve(upper_bound_usd, invocation=invocation):
+            # Give queued requests a chance to reserve before any of them
+            # sends. A denial can then stop the whole group without a charge.
+            prior = self._journal.last
+            async with self.lock:
+                if (
+                    prior is not self._journal.last
+                    and self._max_cost is not None
+                    and not self.allowed
+                ):
+                    # The outstanding holds already include this request.
+                    await self._pass_or_ask(
+                        check="request",
+                        max_cost=self._max_cost,
+                        upper_bound_usd=Decimal(0),
+                    )
+                attempt = await self._journal.register(
+                    check=still_approved, run_id=run_id, step=invocation.job.step
+                )
+            try:
+                yield attempt
+            finally:
+                if self._journal.release(attempt):
+                    warn(
+                        "Spend history is incomplete. A request ended without a "
+                        "confirmed response or rejection.",
+                        code="incomplete_accounting",
+                        details={"unresolved_attempts": 1},
+                    )
+
+    async def end_windows(self, unit: str) -> None:
+        """Remove a stopped chain's remaining costs before other jobs reserve."""
+
+        async with self.lock:
+            self.approved()._end_windows(unit)
+
+    async def reprice_ranges(self, estimate: StepEstimate) -> None:
+        """Check revised split prices before reserving the next request."""
+
+        async with self.lock:
+            changed = self.approved()._reprice_ranges(estimate)
+            # The next reservation checks the actual request. A separate
+            # forecast matters when other changed prices will remain.
+            if changed and len(estimate._work) > 1:
+                await self._check_change(
+                    estimates=[estimate],
+                    reason="Rechecking survey ranges after an answer",
+                )
+
+    @asynccontextmanager
     async def reserve(
         self,
         upper_bound_usd: Decimal | None,
         *,
-        _invocation: _Invocation | None = None,
+        invocation: AgentInvocation | None = None,
     ) -> AsyncGenerator[None]:
         """Check the remaining work and hold this request's cost while it runs.
 
@@ -1540,7 +1211,7 @@ class SpendGuard:
         ----------
         upper_bound_usd
             The most the request can cost, or ``None`` for an unknown price.
-        _invocation
+        invocation
             The invocation being admitted when reserving for an actual send.
 
         Yields
@@ -1557,11 +1228,11 @@ class SpendGuard:
 
         held = Decimal(0)
         try:
-            async with self._lock:
-                if _invocation is not None:
-                    self._approved()._admit(_invocation)
-                    change = _invocation.replacement
-                    if change is not None and _invocation.sent == 1:
+            async with self.lock:
+                if invocation is not None:
+                    self.approved()._admit(invocation)
+                    change = invocation.replacement
+                    if change is not None and invocation.sent == 1:
                         self._disclose(change.estimate, reason=change.reason)
 
                 if self._max_cost is not None and not self.allowed:
@@ -1571,7 +1242,7 @@ class SpendGuard:
                         upper_bound_usd=upper_bound_usd,
                     )
                 held = upper_bound_usd or Decimal(0)
-                self._plan.held += held
+                self.plan.held += held
             yield
         except (SpendDeclinedError, MissingApiKeyError, asyncio.CancelledError):
             # Cancellation can arrive while waiting for admission or after
@@ -1579,7 +1250,69 @@ class SpendGuard:
             self._stopped = True
             raise
         finally:
-            self._plan.held -= held
+            self.plan.held -= held
+
+    async def reuse_review(self, target: JobTarget) -> None:
+        """Stop pricing a saved verdict once the fresh answer matches it."""
+
+        async with self.lock:
+            self.approved()._drop_review(target)
+
+    async def revise(
+        self,
+        estimate: StepEstimate,
+        *,
+        following: Sequence[StepEstimate] = (),
+        reason: str,
+    ) -> None:
+        """Refresh the current step and its dependents before any new spend.
+
+        Before the first spending decision there is no forecast to correct.
+        """
+
+        if self.plan.approval is None:
+            return
+        async with self.lock:
+            changed = self.approved()._refresh(estimate, following=following)
+            await self._check_change(changed, reason=reason)
+
+    async def select(
+        self,
+        *,
+        chains: dict[str, tuple[int, ...]] | None = None,
+        estimate: StepEstimate | None = None,
+        reason: str = "",
+        step: str,
+    ) -> None:
+        """Select concrete work before the step starts concurrent requests."""
+
+        async with self.lock:
+            plan = self.approved()
+            changed = estimate is not None and plan._revise(estimate)
+            plan._select(chains=chains, step=step)
+            if changed and estimate is not None:
+                await self._check_change([estimate], reason=reason)
+
+    async def split(
+        self,
+        parent: Job,
+        *,
+        children: StepEstimate,
+        review_targets: Sequence[JobTarget] = (),
+    ) -> None:
+        """Check the forecast before sending any new range or window."""
+
+        async with self.lock:
+            estimate = self.approved()._split(
+                children=children, parent=parent, review_targets=review_targets
+            )
+            if estimate.name == "survey":
+                reason = "Splitting the survey into two page ranges"
+            elif parent.agent == "verifier":
+                reason = "Continuing the chain after a window correction"
+            else:
+                reason = "Updating the remaining chain windows"
+            await self._check_change([estimate], reason=reason)
 
     def warn_unpriced(self, *, message: str, model: str) -> None:
         """Issue one warning per model across the estimate and its responses."""
@@ -1587,6 +1320,15 @@ class SpendGuard:
         if model not in self._unpriced:
             self._unpriced.add(model)
             warn(message, code="unpriced_model", details={"model": model})
+
+
+@dataclass(frozen=True, kw_only=True)
+class SurveyRequestSize(_RequestSize):
+    """Prompt lengths for one whole survey or range, omitting saved roles."""
+
+    page_count: int
+    prompt_chars: int | None
+    verifier_chars: int | None
 
 
 @dataclass(frozen=True)
@@ -1625,6 +1367,114 @@ class WindowRequestSize(_RequestSize):
     review_chars: int | None = None
     verification_fingerprint: str | None = None
     verifier_chars: int | None = None
+
+
+def conditional_batches(config: Config) -> list[Growth]:
+    """List the translation requests that a changed document can need.
+
+    Parameters
+    ----------
+    config
+        The run's settings.
+
+    Returns
+    -------
+    list[Growth]
+        The reasons for more requests.
+    """
+
+    return (
+        [Growth.TRANSLATION_BATCHES, Growth.TRANSLATED_PLAIN]
+        if config.plain_text
+        else [Growth.TRANSLATION_BATCHES]
+    )
+
+
+def conditional_schema(schema: StepEstimate, *, config: Config) -> StepEstimate:
+    """Allow for schema requests if the document changes.
+
+    Parameters
+    ----------
+    schema
+        The schema step's estimate.
+    config
+        The run's settings.
+
+    Returns
+    -------
+    StepEstimate
+        The estimate with its possible extra requests.
+    """
+
+    return schema._conditional(
+        [Growth.CHANGED_SCHEMA, Growth.PDF_TRANSPORT, Growth.TEXT_FALLBACK],
+        verify=config.verify_schema,
+    )
+
+
+def dependent_estimates(
+    *, config: Config, steps: Sequence[StepEstimate]
+) -> list[StepEstimate]:
+    """Mark work that depends on preliminary results in this run.
+
+    An independent break judgment can change an otherwise reusable document.
+    Schema and projection use its source text, so translation corrections do
+    not invalidate either one.
+
+    Parameters
+    ----------
+    config
+        The run's settings.
+    steps
+        The estimate of each step the run includes.
+
+    Returns
+    -------
+    list[StepEstimate]
+        The estimates in the same order, each with its possible extra requests.
+    """
+
+    planned = {step.name: step for step in steps}
+    extraction = planned.get("extraction")
+    breaks = planned.get("page_breaks")
+    assembly = planned.get("assembly")
+    if extraction and extraction.conditions and breaks:
+        breaks = breaks._conditional(
+            [Growth.CHANGED_BREAKS], verify=config.verify_page_breaks
+        )
+        planned["page_breaks"] = breaks
+
+    growth = []
+    if breaks and breaks.verifier:
+        growth.append(Growth.BREAK_DISAGREEMENT)
+    if extraction and extraction.conditions:
+        growth.append(Growth.CHANGED_ASSEMBLY)
+    if assembly and growth:
+        growth.extend(
+            _assembly_growth(
+                chains=(),
+                changing_links=breaks is not None,
+                outline=True,
+                plain_text=config.plain_text,
+            )
+        )
+        assembly = assembly._conditional(growth, verify=config.verify_assembly)
+        planned["assembly"] = assembly
+        if translation := planned.get("translation"):
+            planned["translation"] = translation._conditional(
+                conditional_batches(config), verify=config.verify_translation
+            )
+
+    schema = planned.get("schema")
+    if schema and assembly and assembly.conditions:
+        schema = conditional_schema(schema, config=config)
+        planned["schema"] = schema
+    projection = planned.get("projection")
+    if projection and schema and not schema.reused:
+        planned["projection"] = projection._conditional(
+            [Growth.PROJECTION_WINDOWS], verify=config.verify_projection
+        )
+    return list(planned.values())
 
 
 def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
@@ -1717,31 +1567,31 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
             decisions,
             TYPICAL_DECISION_OUTPUT_TOKENS,
             whole,
-            _Growth.BREAK_DISAGREEMENT,
+            Growth.BREAK_DISAGREEMENT,
             False,
         ),
         (
             chains,
             TYPICAL_CHAIN_OUTPUT_TOKENS,
             whole,
-            _Growth.CHAIN_COUNT,
+            Growth.CHAIN_COUNT,
             bool(decisions),
         ),
         (
             possible_chains,
             TYPICAL_CHAIN_OUTPUT_TOKENS,
             TYPICAL_CHAIN_BREAK_SHARE,
-            _Growth.CHAIN_COUNT,
+            Growth.CHAIN_COUNT,
             True,
         ),
         (
             outlines,
             TYPICAL_OUTLINE_OUTPUT_TOKENS,
             whole,
-            _Growth.JOINED_OUTLINE,
+            Growth.JOINED_OUTLINE,
             defer_text,
         ),
-        (plain, TYPICAL_PLAIN_OUTPUT_TOKENS, whole, _Growth.JOINED_PLAIN, defer_text),
+        (plain, TYPICAL_PLAIN_OUTPUT_TOKENS, whole, Growth.JOINED_PLAIN, defer_text),
     ):
         for size in sizes:
             work.extend(
@@ -1763,8 +1613,8 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
         plain_text=config.plain_text,
     )
     if possible_decisions:
-        growth.append(_Growth.BREAK_DISAGREEMENT)
-    return _step_estimate(
+        growth.append(Growth.BREAK_DISAGREEMENT)
+    return step_estimate(
         check_retries=settings.check_retries,
         growth=growth,
         model=model,
@@ -1822,7 +1672,7 @@ def estimate_extraction(
             + math.ceil(page.text_chars / TEXT_CHARS_PER_OUTPUT_TOKEN),
         )
         if not page.review_only:
-            price = _price(
+            price = price_tokens(
                 config=config,
                 input_tokens=extractor_input,
                 model=model,
@@ -1838,7 +1688,7 @@ def estimate_extraction(
             + page.images * image_tokens
             + marked
         )
-        price = _price(
+        price = price_tokens(
             config=config,
             input_tokens=verifier_input
             if page.review_only
@@ -1849,7 +1699,7 @@ def estimate_extraction(
         )
         work.append(page._cost(expected_usd=price, review=True))
 
-    return _step_estimate(
+    return step_estimate(
         check_retries=settings.check_retries,
         model=model,
         name="extraction",
@@ -1896,22 +1746,22 @@ def estimate_page_breaks(
 
     work = []
     for size in breaks:
-        price = _price(
+        price = price_tokens(
             config=config,
             input_tokens=math.ceil(size.chars / PROMPT_CHARS_PER_TOKEN) + image_tokens,
             model=model,
             output_tokens=min(longest, TYPICAL_BREAK_OUTPUT_TOKENS),
         )
         if size.judge:
-            work.append(size._cost(expected_usd=price, growth=_Growth.CHANGED_BREAKS))
+            work.append(size._cost(expected_usd=price, growth=Growth.CHANGED_BREAKS))
         if size.verifier:
             work.append(
                 size._cost(
-                    expected_usd=price, growth=_Growth.CHANGED_BREAKS, review=True
+                    expected_usd=price, growth=Growth.CHANGED_BREAKS, review=True
                 )
             )
 
-    return _step_estimate(
+    return step_estimate(
         breaks=len(breaks),
         check_retries=settings.check_retries,
         model=model,
@@ -1984,7 +1834,7 @@ def estimate_projection(
             shared = math.ceil(chars / PROMPT_CHARS_PER_TOKEN)
             warm = prefixes[key] >= settings.concurrent_requests
             prefixes[key] += 1
-            price = _price(
+            price = price_tokens(
                 cache_read_tokens=shared if warm else 0,
                 config=config,
                 input_tokens=shared + own + extra,
@@ -1994,12 +1844,12 @@ def estimate_projection(
             work.append(
                 window._cost(
                     expected_usd=price,
-                    growth=_Growth.PROJECTION_WINDOWS,
+                    growth=Growth.PROJECTION_WINDOWS,
                     review=review,
                 )
             )
 
-    return _step_estimate(
+    return step_estimate(
         check_retries=settings.check_retries,
         model=model,
         name="projection",
@@ -2037,7 +1887,7 @@ def estimate_run(
         order.
     """
 
-    steps = _dependent_estimates(config=config, steps=steps)
+    steps = dependent_estimates(config=config, steps=steps)
     sending = [step for step in steps if step.planned_requests]
     unpriced = list(
         dict.fromkeys(step.model for step in sending if step.expected_usd is None)
@@ -2128,15 +1978,15 @@ def estimate_schema(
             answer=answer,
             cold=False,
             config=config,
-            growth=_Growth.CHANGED_SCHEMA,
+            growth=Growth.CHANGED_SCHEMA,
             input_tokens=request,
             model=model,
             verify=verify,
         )
 
-    return _step_estimate(
+    return step_estimate(
         check_retries=settings.check_retries,
-        growth=[_Growth.PDF_TRANSPORT, _Growth.TEXT_FALLBACK] if work else [],
+        growth=[Growth.PDF_TRANSPORT, Growth.TEXT_FALLBACK] if work else [],
         model=model,
         name="schema",
         verify=verify,
@@ -2191,13 +2041,13 @@ def estimate_translation(
         (
             translations,
             TYPICAL_TRANSLATION_OUTPUT_TOKENS,
-            _Growth.TRANSLATION_BATCHES,
+            Growth.TRANSLATION_BATCHES,
             False,
         ),
         (
             plain,
             TYPICAL_PLAIN_OUTPUT_TOKENS,
-            _Growth.TRANSLATED_PLAIN,
+            Growth.TRANSLATED_PLAIN,
             bool(translations),
         ),
     ):
@@ -2214,14 +2064,62 @@ def estimate_translation(
                 )
             )
     adds_plain = bool(translations) and config.plain_text
-    return _step_estimate(
+    return step_estimate(
         check_retries=settings.check_retries,
-        growth=[_Growth.TRANSLATED_PLAIN] if adds_plain else [],
+        growth=[Growth.TRANSLATED_PLAIN] if adds_plain else [],
         model=model,
         name="translation",
         verify=verify,
         work=work,
     )
+
+
+def format_accounting(group: AccountingSummary | None, *, folder: bool = False) -> str:
+    """Describe what a group of requests cost, and what is not known about it.
+
+    Parameters
+    ----------
+    group
+        The requests' totals, if any were recorded.
+    folder
+        Whether the totals are for the whole output folder, whose number of requests is
+        left out.
+
+    Returns
+    -------
+    str
+        Such as ``$0.12``, or ``no requests`` without a group.
+    """
+
+    if group is None:
+        return "no requests"
+    if not group._incomplete():
+        return format_usd(
+            group.cost_usd,
+            requests=None if folder else group.requests,
+            unpriced=group.unpriced_requests,
+        )
+
+    amount = format_usd(group.cost_usd, unpriced=group.unpriced_requests)
+    parts = [
+        f"known subtotal {amount}",
+        f"{group.requests} confirmed response{'' if group.requests == 1 else 's'}",
+    ]
+    if group.unresolved_attempts:
+        count = group.unresolved_attempts
+        parts.append(f"{count} unresolved attempt{'' if count == 1 else 's'}")
+    if group.history_incomplete:
+        parts.append("incomplete history")
+    if group.missing_responses:
+        count = group.missing_responses
+        parts.append(f"{count} missing response{'' if count == 1 else 's'}")
+    if (
+        group.missing_responses
+        or group.missing_cost_usd
+        or group.missing_unpriced_requests
+    ):
+        parts.append(_missing_charges(group))
+    return ", ".join(parts)
 
 
 def format_usd(
@@ -2263,3 +2161,191 @@ def format_usd(
     if 0 < amount < Decimal("0.01"):
         return f"${amount:.4f}"
     return f"${amount:,.2f}"
+
+
+def outside_plan() -> "SpendDeclinedError":
+    """Build the error that stops a request outside the confirmed plan.
+
+    Returns
+    -------
+    SpendDeclinedError
+        The error, with a message that is safe to save in the run record.
+    """
+
+    return SpendDeclinedError(
+        "Stopped before a request outside the confirmed plan. "
+        "Resume with overwrite off and review the new estimate before spending."
+    )._for_display()
+
+
+def price_tokens(  # noqa: PLR0913 - expected usage and cache policy
+    *,
+    cache_read_tokens: int = 0,
+    cold: bool = True,
+    config: Config,
+    input_tokens: int,
+    model: str,
+    output_tokens: int,
+    uncached_tokens: int = 0,
+) -> Decimal | None:
+    """Price one request's token counts.
+
+    Parameters
+    ----------
+    cache_read_tokens
+        The request's input tokens read from the prompt cache, counted in
+        `input_tokens` too.
+    cold
+        Count new input through the cache point as a write when supported.
+    config
+        The run's settings, for any price overrides.
+    input_tokens
+        The request's input tokens, cache reads included.
+    model
+        The model, as ``<provider>:<model-id>``.
+    output_tokens
+        The answer's output tokens.
+    uncached_tokens
+        Input after the cache marker, charged at the ordinary rate.
+
+    Returns
+    -------
+    Decimal | None
+        The cost in US dollars, or ``None`` when no price is known for the model.
+    """
+
+    writes = cold and _cache_retention(model) is not None
+    return price_usage(
+        cache_read_tokens=cache_read_tokens,
+        cache_write_tokens=input_tokens - cache_read_tokens - uncached_tokens
+        if writes
+        else 0,
+        input_tokens=input_tokens,
+        model=model,
+        output_tokens=output_tokens,
+        overrides=config.advanced.models,
+    )
+
+
+def step_estimate(  # noqa: PLR0913 - the step, its pending work and its settings
+    *,
+    breaks: int | None = None,
+    check_retries: int,
+    growth: Sequence[Growth] = (),
+    model: str,
+    name: str,
+    pages: int | None = None,
+    verify: bool,
+    work: Sequence[RequestCost],
+) -> StepEstimate:
+    """Count each priced or unpriced first attempt with its own check retries.
+
+    Parameters
+    ----------
+    breaks
+        How many page breaks the step judges, if it judges any.
+    check_retries
+        How many times one request can repeat after a failed check.
+    growth
+        Why the step can need more requests.
+    model
+        The step's model.
+    name
+        The step.
+    pages
+        How many pages the step reads, if it works by page.
+    verify
+        Whether a second model reviews the answers.
+    work
+        The expected cost of each first attempt.
+
+    Returns
+    -------
+    StepEstimate
+        The step's estimate.
+    """
+
+    planned = len(work) * (1 + check_retries)
+    estimate = StepEstimate(
+        breaks=breaks,
+        conditions=[],
+        expected_usd=_sum_or_none([cost.expected_usd for cost in work]),
+        model=model,
+        name=name,
+        pages=pages,
+        planned_requests=planned,
+        requests_max=planned,
+        reused=planned == 0,
+        verifier=verify and planned > 0,
+    )._conditional(growth, verify=verify)
+    estimate._work = tuple(work)
+    return estimate
+
+
+def survey_estimate(
+    *,
+    config: Config,
+    requests: Sequence[SurveyRequestSize],
+    split: bool,
+) -> StepEstimate:
+    """Price each pending range, including the proposal in a review alone.
+
+    Parameters
+    ----------
+    config
+        The run's settings.
+    requests
+        The size of each range that still needs an answer or a review.
+    split
+        Whether the survey is already in page ranges.
+
+    Returns
+    -------
+    StepEstimate
+        The survey's estimate.
+    """
+
+    model = config.survey_model.setting
+    settings = config.advanced.survey
+    longest = settings.max_output_tokens
+    growth = [Growth.PDF_TRANSPORT] if requests else []
+    if any(size.page_count > 1 for size in requests):
+        growth.append(Growth.SURVEY_RANGES)
+    if requests and split:
+        growth.append(Growth.SURVEY_PREFIX)
+
+    work = []
+    kind = Growth.SURVEY_PREFIX if split else None
+    for size in requests:
+        pdf_tokens = size.page_count * config.survey_model.profile.pdf_tokens_per_page
+        answer = 0
+        if size.prompt_chars is not None:
+            answer = min(longest, TYPICAL_OUTPUT_TOKENS)
+            price = price_tokens(
+                config=config,
+                input_tokens=pdf_tokens
+                + math.ceil(size.prompt_chars / PROMPT_CHARS_PER_TOKEN),
+                model=model,
+                output_tokens=answer,
+            )
+            work.append(size._cost(expected_usd=price, growth=kind))
+        if size.verifier_chars is not None:
+            chars = size.verifier_chars
+            price = price_tokens(
+                config=config,
+                input_tokens=pdf_tokens
+                + math.ceil(chars / PROMPT_CHARS_PER_TOKEN)
+                + answer,
+                model=model,
+                output_tokens=min(longest, TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS),
+            )
+            work.append(size._cost(expected_usd=price, growth=kind, review=True))
+
+    return step_estimate(
+        check_retries=settings.check_retries,
+        growth=growth,
+        model=model,
+        name="survey",
+        verify=config.verify_survey,
+        work=work,
+    )

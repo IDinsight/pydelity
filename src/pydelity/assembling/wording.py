@@ -53,13 +53,13 @@ from pydelity.assembling.schemas import (
     TranslationCheckResult,
     Unit,
 )
-from pydelity.assembling.validators import _blank_replacement, run_plain_checks
+from pydelity.assembling.validators import blank_replacement, run_plain_checks
 from pydelity.assembling.validators import check_results as plain_results
 from pydelity.costs.budget import AssemblyRequestSize
-from pydelity.costs.schemas import _Job
+from pydelity.costs.schemas import Job
 from pydelity.pipeline.current import OutputFolder
-from pydelity.providers.ledger_model import _plan_request
-from pydelity.providers.profiles import _AnswerFormat, parse_model
+from pydelity.providers.ledger_model import plan_request
+from pydelity.providers.profiles import AnswerFormat, parse_model
 from pydelity.review import CheckFailure, IssueName, ReviewIssue, StepName
 from pydelity.schema_versions import (
     ASSEMBLY_ANSWER_SCHEMA_VERSION,
@@ -82,17 +82,17 @@ from pydelity.translating.schemas import (
 )
 from pydelity.translating.validators import check_results, run_checks
 from pydelity.utils.answers import (
-    _matching_review,
-    _select_answer,
+    matching_review,
     prove_requests,
+    select_answer,
 )
-from pydelity.utils.check_retries import _covered
+from pydelity.utils.check_retries import covers_failures
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import answer_file_name
 from pydelity.utils.fingerprints import (
-    _Producer,
-    _RequestInputs,
-    _Review,
+    ProducerRecord,
+    RequestInputs,
+    ReviewRecord,
     fingerprint,
     prompt_hash,
 )
@@ -144,7 +144,7 @@ def _blocked(
     for check in checks:
         for key in {str(f.details.get("id")) for f in check.failures if f.strict}:
             failures = [f for f in check.failures if str(f.details.get("id")) == key]
-            if not _covered(
+            if not covers_failures(
                 exhausted_strict=exhausted, failures={check.name: failures}
             ):
                 if key not in ids:
@@ -185,7 +185,7 @@ def _matches(  # noqa: PLR0913 - one request and what it was sent with
     *,
     batch: PlainBatch,
     file: _File,
-    record: _Review,
+    record: ReviewRecord,
     recover_obscured: bool,
     review: str | None,
     step: str,
@@ -194,7 +194,7 @@ def _matches(  # noqa: PLR0913 - one request and what it was sent with
 
     inputs = file.inputs
     if (
-        record.target.name != batch._target.name
+        record.target.name != batch.target.name
         or record.evidence.number != batch.number
         or record.evidence.total != batch.total
     ):
@@ -208,8 +208,8 @@ def _matches(  # noqa: PLR0913 - one request and what it was sent with
         step=step,
         translate_to=_translate_to(inputs),
     )
-    planned = _plan_request(
-        answer=_AnswerFormat(
+    planned = plan_request(
+        answer=AnswerFormat(
             check_retries=settings.check_retries,
             instructions=instructions,
             output_type=_schema(
@@ -221,7 +221,7 @@ def _matches(  # noqa: PLR0913 - one request and what it was sent with
         ),
         choice=choice,
         content=content,
-        inputs=_RequestInputs(
+        inputs=RequestInputs(
             agent=record.agent,
             bounds=None,
             check_retries=settings.check_retries,
@@ -230,10 +230,10 @@ def _matches(  # noqa: PLR0913 - one request and what it was sent with
             pdf_sha256=inputs.pdf_sha256,
             recover_obscured=recover_obscured,
             step=step,
-            target=batch._target.name,
+            target=batch.target.name,
         ),
         pdf=None,
-        settings=choice._settings(
+        settings=choice.settings(
             effort=settings.effort,
             max_output_tokens=settings.max_output_tokens,
             step=step,
@@ -252,7 +252,7 @@ def _plain_values(file: PlainAnswerFile) -> dict[str, _Value]:
     sent = {text.id: text.text for text in file.inputs.texts}
     given: dict[str, _Value] = {}
     for text in file.kept.texts:
-        if text.id in sent and not _blank_replacement(
+        if text.id in sent and not blank_replacement(
             plain=True, source=sent[text.id], value=text.plain
         ):
             given.setdefault(text.id, (text.plain, text.plain_styles))
@@ -267,11 +267,14 @@ def _read[FileT: (PlainAnswerFile, TranslationAnswerFile)](
     saved = prove_requests(folder.saved(name, model_type=model_type))
     if saved is None:
         return None
-    file, producer = saved.file, saved._producer
+    file, producer = saved.file, saved.producer
     version = (
         PLAIN_PROMPT_VERSION if isinstance(file, PlainAnswerFile) else PROMPT_VERSION
     )
-    if not isinstance(producer, _Producer) or file.inputs.prompt_version != version:
+    if (
+        not isinstance(producer, ProducerRecord)
+        or file.inputs.prompt_version != version
+    ):
         return None
     number, total = producer.evidence.number, producer.evidence.total
     if number is None or total is None:
@@ -296,7 +299,7 @@ def _read[FileT: (PlainAnswerFile, TranslationAnswerFile)](
         exhausted=producer.exhausted_strict,
         file=file,
         recover_obscured=folder.recover_obscured,
-        reviewer=saved._reviewer,
+        reviewer=saved.reviewer,
         step=step,
     )
 
@@ -324,14 +327,14 @@ def _select[FileT: (PlainAnswerFile, TranslationAnswerFile)](  # noqa: PLR0913 -
     exhausted: list[str],
     file: FileT,
     recover_obscured: bool,
-    reviewer: _Review | None,
+    reviewer: ReviewRecord | None,
     step: str,
 ) -> "CheckedBatch[FileT]":
     """Check a whole correction before excluding any original members."""
 
     blocked = _blocked(checks=checks, exhausted=exhausted, file=file)
     shown = shown_answer(checks=checks, file=file)
-    matched = _matching_review(
+    matched = matching_review(
         answer=file.answer,
         check_retries=file.inputs.settings.check_retries,
         matches=lambda record, _review: _matches(
@@ -350,7 +353,7 @@ def _select[FileT: (PlainAnswerFile, TranslationAnswerFile)](  # noqa: PLR0913 -
 
         return _checks(answer=answer, attempts=attempts, correction=True, file=file)
 
-    selected = _select_answer(
+    selected = select_answer(
         check=check,
         check_retries=file.inputs.settings.check_retries,
         checks=_unblocked(batch=batch, blocked=blocked, checks=checks),
@@ -393,6 +396,8 @@ def _unblocked(
             f
             for f in item.failures
             if f.details.get("id") not in blocked
+            # A strict failure that names no sent text blocks the whole batch. Drop it,
+            # or the rerun stops with an error instead of asking again.
             and (not f.strict or len(blocked) < len(batch.texts))
         ]
         retained.append(
@@ -467,7 +472,8 @@ class PlannedBatch[FileT: (PlainAnswerFile, TranslationAnswerFile)]:
     batch
         The texts, with their IDs in the batch.
     fingerprint
-        The ``sha256:`` fingerprint of ``inputs``.
+        The ``sha256:`` fingerprint of ``inputs`` with the instructions and the answer
+        file's version.
     inputs
         What the batch's answer depends on.
     model_type
@@ -510,9 +516,11 @@ class PlannedBatch[FileT: (PlainAnswerFile, TranslationAnswerFile)]:
         source = prove_requests(
             folder.saved(f"{self.step}/{self.name}", model_type=self.model_type)
         )
+        # A file read back holds another settings class. Comparing the models would
+        # never match, and the review would be paid for again.
         if (
             source is None
-            or source._reviewer is None
+            or source.reviewer is None
             or source.file.inputs.model_dump() != file.inputs.model_dump()
         ):
             return file
@@ -522,7 +530,7 @@ class PlannedBatch[FileT: (PlainAnswerFile, TranslationAnswerFile)]:
             exhausted=accepted.exhausted_strict,
             file=file.model_copy(update={"verification": source.file.verification}),
             recover_obscured=folder.recover_obscured,
-            reviewer=source._reviewer,
+            reviewer=source.reviewer,
             step=self.step,
         ).file
 
@@ -542,7 +550,7 @@ class PlannedBatch[FileT: (PlainAnswerFile, TranslationAnswerFile)]:
             The saved answer, checked again with its review.
         """
 
-        target = self.batch._target
+        target = self.batch.target
         if self.saved is None:
             file = await self._ask(model=model)
             shown = shown_answer(checks=file.checks, file=file)
@@ -598,11 +606,6 @@ class PlannedBatch[FileT: (PlainAnswerFile, TranslationAnswerFile)]:
 
         translate_to = _translate_to(self.inputs)
         return AssemblyRequestSize(
-            _job=_Job(
-                agent=SIMPLIFIER if translate_to is None else TRANSLATOR,
-                step=self.step,
-                target=self.batch._target,
-            ),
             answered=self.saved is not None,
             chars=request_chars(
                 self.batch,
@@ -611,6 +614,11 @@ class PlannedBatch[FileT: (PlainAnswerFile, TranslationAnswerFile)]:
                 translate_to=translate_to,
             ),
             images=0,
+            job=Job(
+                agent=SIMPLIFIER if translate_to is None else TRANSLATOR,
+                step=self.step,
+                target=self.batch.target,
+            ),
             pdf_pages=0,
             review_chars=None if self.saved is None else len(self.saved.shown),
         )
@@ -906,7 +914,7 @@ def publish_batches(
                 file,
                 completed={},
                 folder=folder,
-                label=checked.batch._target.name,
+                label=checked.batch.target.name,
                 step=step,
             )
     folder.select(shown)

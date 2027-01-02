@@ -32,8 +32,13 @@ from pydantic import (
 # Package Library
 from pydelity.providers.profiles import Effort
 from pydelity.review import CheckFailure, ReviewIssue, SurveyCheckName, SurveyHintName
-from pydelity.utils.check_retries import _check_results, _kept_attempts
-from pydelity.utils.fingerprints import _Evidence, _Origin, _Outcome, _RequestInputs
+from pydelity.utils.check_retries import kept_attempts, require_complete_checks
+from pydelity.utils.fingerprints import (
+    FileOrigin,
+    RecordedOutcome,
+    RequestEvidence,
+    RequestInputs,
+)
 from pydelity.utils.pdf import PdfRange
 
 # A page angle in degrees, counterclockwise.
@@ -90,10 +95,10 @@ class _Output(BaseModel):
     model_config = ConfigDict(use_attribute_docstrings=True)
 
 
-def _sent_pdf(evidence: _Evidence, _request: _RequestInputs) -> bool:
+def _sent_pdf(evidence: RequestEvidence, _request: RequestInputs) -> bool:
     """Require the PDF itself, whole or cut to the request's pages."""
 
-    return evidence._whole and evidence.transport is not None
+    return evidence.whole and evidence.transport is not None
 
 
 class Artifact(_Output):
@@ -945,7 +950,7 @@ class PdfSurvey(_Output):
         for original in self.originals:
             if original.first_page_index != first or original.last_page_index < first:
                 raise ValueError("The survey originals must cover consecutive pages.")
-            _check_results(
+            require_complete_checks(
                 attempts=original.attempts,
                 checks=original.checks,
                 names=names,
@@ -960,22 +965,22 @@ class PdfSurvey(_Output):
         else:
             if len(self.originals) != 1:
                 raise ValueError("A split survey needs its page ranges.")
-            attempts = _kept_attempts(
+            attempts = kept_attempts(
                 attempts=self.originals[0].attempts,
                 retries=retries,
                 verification=self.verification,
             )
-        _check_results(attempts=attempts, checks=self.checks, names=names)
+        require_complete_checks(attempts=attempts, checks=self.checks, names=names)
         return self
 
-    def _outcomes(self, origin: _Origin) -> list[_Outcome]:
+    def _outcomes(self, origin: FileOrigin) -> list[RecordedOutcome]:
         """List each surveyor answer, then the reviews of its pages, in order."""
 
         outcomes = []
         for original in self.originals:
             first, last = original.first_page_index, original.last_page_index
             outcomes.append(
-                _Outcome(
+                RecordedOutcome(
                     accepts=_sent_pdf,
                     answer=original.answer,
                     attempts=original.attempts,
@@ -1027,14 +1032,14 @@ class PdfSurvey(_Output):
             if not first <= part.last_page_index <= original.last_page_index:
                 raise ValueError("A survey range must fit within one original.")
             reviewed = reviewed or part.verification is not None
-            attempts = _kept_attempts(
+            attempts = kept_attempts(
                 attempts=original.attempts,
                 retries=self.inputs.settings.check_retries,
                 verification=part.verification,
             )
             if part.attempts != attempts:
                 raise ValueError("The range must count the selected answer's attempts.")
-            _check_results(
+            require_complete_checks(
                 attempts=attempts,
                 checks=part.checks,
                 names=get_args(SurveyCheckName.__value__),
@@ -1050,12 +1055,12 @@ class PdfSurvey(_Output):
         return sum(original.attempts for original in self.originals)
 
     def _request(
-        self, *, agent: str, first: int, last: int, origin: _Origin
-    ) -> _RequestInputs:
+        self, *, agent: str, first: int, last: int, origin: FileOrigin
+    ) -> RequestInputs:
         """Name the pages only when the request was about part of the PDF."""
 
         request = replace(
-            origin._request(agent=agent, inputs=self.inputs, step="survey"),
+            origin.request(agent=agent, inputs=self.inputs, step="survey"),
             recover_obscured=None,
         )
         if (first, last) == (0, self.inputs.page_count - 1):
@@ -1063,5 +1068,5 @@ class PdfSurvey(_Output):
         return replace(
             request,
             bounds=(first, last),
-            target=PdfRange._label(first=first, last=last),
+            target=PdfRange.range_label(first=first, last=last),
         )

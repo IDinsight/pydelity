@@ -29,10 +29,17 @@ from pydelity.utils import files
 
 # The ledger's name in the output folder.
 LEDGER_FILE_NAME = "cost.jsonl"
+# The path can change after `files.check_ledger`. Refuse a link and don't wait on a
+# pipe. Windows must not translate line endings, which would change a row's digest.
+_OPEN_FLAGS = (
+    getattr(os, "O_BINARY", 0)
+    | getattr(os, "O_NOFOLLOW", 0)
+    | getattr(os, "O_NONBLOCK", 0)
+)
 
 
 @dataclass(frozen=True)
-class _Fragment:
+class Fragment:
     """Keep only the boundary and complete identifiers from a torn response."""
 
     attempt_id: str | None
@@ -42,16 +49,7 @@ class _Fragment:
     step: str | None
 
 
-def _distinct(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    """Reject duplicate accounting fields, including escaped spellings."""
-
-    values = dict(pairs)
-    if len(values) != len(pairs):
-        raise ValueError("Duplicate accounting field")
-    return values
-
-
-def _incomplete_row(*, error: ValidationError, line: bytes) -> _Fragment | None:
+def _incomplete_row(*, error: ValidationError, line: bytes) -> Fragment | None:
     """Accept only a cut through a row in the writer's format.
 
     Parameters
@@ -63,7 +61,7 @@ def _incomplete_row(*, error: ValidationError, line: bytes) -> _Fragment | None:
 
     Returns
     -------
-    _Fragment | None
+    Fragment | None
         Evidence of an interrupted write if the writer could stop at this byte.
     """
 
@@ -95,7 +93,7 @@ def _incomplete_row(*, error: ValidationError, line: bytes) -> _Fragment | None:
         return None
     if not _partial_value(candidate=candidate, line=line, names=tuple(partial)):
         return None
-    return _Fragment(
+    return Fragment(
         attempt_id=values.get("attempt_id"),
         digest=files.digest(line),
         run_id=values.get("run_id"),
@@ -174,7 +172,7 @@ def _read_rows(
             entry = LedgerEntry.model_validate_json(
                 extra="forbid", json_data=line, strict=True
             )
-            json.loads(object_pairs_hook=_distinct, s=line)
+            json.loads(object_pairs_hook=distinct_fields, s=line)
         except (RecursionError, ValueError) as error:
             if isinstance(error, ValidationError):
                 fragment = _incomplete_row(error=error, line=line)
@@ -189,42 +187,19 @@ def _read_rows(
             break
         if entry.attempt_id in hashes:
             raise OutputError("Duplicate attempt in cost.jsonl.")._for_display()
+        # Another tool can change the line endings. That isn't changed spending.
         hashes[entry.attempt_id] = files.digest(
             line.removesuffix(b"\n").removesuffix(b"\r")
         )
         entries.append(entry)
         separator = b"" if line.endswith(b"\n") else b"\n"
     return Ledger(
-        _fragment=fragment,
-        _hashes=hashes,
-        _separator=separator,
         damage=damage,
         entries=entries,
+        fragment=fragment,
+        hashes=hashes,
+        separator=separator,
     )
-
-
-@contextmanager
-def _sync_rows(*, ledger: "Ledger", path: Path) -> Generator[None]:
-    """Sync recognized responses, then wait for proof before touching the tail."""
-
-    stat = files.check_ledger(path)
-    if stat is None:
-        # Record the loss before allowing an append to create a new ledger.
-        yield
-        return
-    flags = os.O_RDWR | getattr(os, "O_BINARY", 0)
-    flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    descriptor = os.open(flags=flags, path=path)
-    with os.fdopen(fd=descriptor, mode="r+b") as handle:
-        os.fsync(descriptor)
-        yield
-
-        # A durable receipt or record of uncertainty now covers the last line.
-        if ledger._fragment is not None or ledger._separator:
-            cut = ledger._fragment.size if ledger._fragment is not None else 0
-            _write_tail(
-                data=ledger._separator, handle=handle, offset=stat.st_size - cut
-            )
 
 
 def _write_tail(*, data: bytes, handle: BinaryIO, offset: int) -> None:
@@ -250,13 +225,19 @@ class Ledger:
         Why the last line was skipped, if it was incomplete.
     entries
         The valid lines, in order.
+    fragment
+        What could be read of an incomplete last line.
+    hashes
+        The digest of each line that records a response, by its attempt's ID.
+    separator
+        The line ending missing from the last valid line, if any.
     """
 
     damage: str | None
     entries: list[LedgerEntry]
-    _fragment: _Fragment | None = field(default=None, compare=False, repr=False)
-    _hashes: dict[str, str] = field(default_factory=dict, compare=False, repr=False)
-    _separator: bytes = field(default=b"", compare=False, repr=False)
+    fragment: Fragment | None = field(default=None, compare=False, repr=False)
+    hashes: dict[str, str] = field(default_factory=dict, compare=False, repr=False)
+    separator: bytes = field(default=b"", compare=False, repr=False)
 
 
 def append_entry(*, entry: LedgerEntry, ledger: Ledger, path: Path) -> str:
@@ -280,8 +261,7 @@ def append_entry(*, entry: LedgerEntry, ledger: Ledger, path: Path) -> str:
 
     line = entry.model_dump_json().encode("utf-8")
     previous = files.check_ledger(path)
-    flags = os.O_APPEND | os.O_WRONLY | getattr(os, "O_BINARY", 0)
-    flags |= getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_APPEND | os.O_WRONLY | _OPEN_FLAGS
     if previous is None:
         flags |= os.O_CREAT | os.O_EXCL
     try:
@@ -296,8 +276,33 @@ def append_entry(*, entry: LedgerEntry, ledger: Ledger, path: Path) -> str:
         _write_tail(data=line + b"\n", handle=handle, offset=end)
     digest = files.digest(line)
     ledger.entries.append(entry)
-    ledger._hashes[entry.attempt_id] = digest
+    ledger.hashes[entry.attempt_id] = digest
     return digest
+
+
+def distinct_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Reject duplicate accounting fields, including escaped spellings.
+
+    Parameters
+    ----------
+    pairs
+        The names and values of one JSON object, as the decoder read them.
+
+    Returns
+    -------
+    dict[str, object]
+        The fields by name.
+
+    Raises
+    ------
+    ValueError
+        If a name occurs twice.
+    """
+
+    values = dict(pairs)
+    if len(values) != len(pairs):
+        raise ValueError("Duplicate accounting field")
+    return values
 
 
 def read_ledger(path: Path, *, first_attempts: Set[str] = frozenset()) -> Ledger:
@@ -323,11 +328,42 @@ def read_ledger(path: Path, *, first_attempts: Set[str] = frozenset()) -> Ledger
 
     if files.check_ledger(path) is None:
         return Ledger(damage=None, entries=[])
-    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
-    flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
-        descriptor = os.open(flags=flags, path=path)
+        descriptor = os.open(flags=os.O_RDONLY | _OPEN_FLAGS, path=path)
         with os.fdopen(fd=descriptor, mode="rb") as handle:
             return _read_rows(first_attempts=first_attempts, handle=handle, path=path)
     except OSError:
         raise OutputError("Cannot read cost.jsonl.")._for_display() from None
+
+
+@contextmanager
+def sync_rows(*, ledger: "Ledger", path: Path) -> Generator[None]:
+    """Sync recognized responses, then wait for proof before touching the tail.
+
+    Parameters
+    ----------
+    ledger
+        What was read from the ledger file.
+    path
+        The ledger file.
+
+    Yields
+    ------
+    None
+        Nothing. The caller records the proof inside the context.
+    """
+
+    stat = files.check_ledger(path)
+    if stat is None:
+        # Record the loss before allowing an append to create a new ledger.
+        yield
+        return
+    descriptor = os.open(flags=os.O_RDWR | _OPEN_FLAGS, path=path)
+    with os.fdopen(fd=descriptor, mode="r+b") as handle:
+        os.fsync(descriptor)
+        yield
+
+        # A durable receipt or record of uncertainty now covers the last line.
+        if ledger.fragment is not None or ledger.separator:
+            cut = ledger.fragment.size if ledger.fragment is not None else 0
+            _write_tail(data=ledger.separator, handle=handle, offset=stat.st_size - cut)

@@ -32,7 +32,7 @@ from pydelity.surveying.schemas import (
 from pydelity.utils.coroutines import warn
 from pydelity.utils.fingerprints import fingerprint
 from pydelity.utils.pdf import PdfInfo, request_fingerprint
-from pydelity.utils.visibility import _visibility_sha256
+from pydelity.utils.visibility import visibility_sha256
 
 # How much of a repeated line the summary quotes.
 _QUOTED_CHARS = 60
@@ -366,33 +366,6 @@ def _same_pages(facts: Facts, *, page_count: int) -> bool:
     )
 
 
-def _same_survey_source(survey: PdfSurvey, *, facts: PdfFacts | None) -> bool:
-    """Check that the survey used the current measurements of the same PDF.
-
-    Parameters
-    ----------
-    survey
-        The saved survey to check.
-    facts
-        The measurements for this PDF, if available.
-
-    Returns
-    -------
-    bool
-        Whether the identity, page order and measurements agree.
-    """
-
-    return (
-        facts is not None
-        and survey.inputs.facts_fingerprint == facts.fingerprint
-        and survey.inputs.pdf_sha256 == facts.pdf.sha256
-        and survey.inputs.pdf_bytes == facts.pdf.bytes
-        and survey.inputs.page_count == facts.pdf.page_count
-        and survey.facts == facts.facts
-        and _same_pages(facts=survey.facts, page_count=facts.pdf.page_count)
-    )
-
-
 def _saved_facts(
     folder: OutputFolder, *, pdf: PdfInfo, save: bool
 ) -> tuple[Saved[PdfFacts], bool] | None:
@@ -574,7 +547,7 @@ def facts_fingerprint(pdf_sha256: str) -> str:
             "schema_version": FACTS_SCHEMA_VERSION,
         },
         prompt=None,
-        visibility_sha256=_visibility_sha256(),
+        visibility_sha256=visibility_sha256(),
     )
 
 
@@ -737,6 +710,33 @@ def range_facts(facts: Facts, *, first: int, last: int, lines_through: int) -> F
             "pages": [page for page in facts.pages if first <= page.index <= last],
             "repeated_lines": lines,
         }
+    )
+
+
+def same_survey_source(survey: PdfSurvey, *, facts: PdfFacts | None) -> bool:
+    """Check that the survey used the current measurements of the same PDF.
+
+    Parameters
+    ----------
+    survey
+        The saved survey to check.
+    facts
+        The measurements for this PDF, if available.
+
+    Returns
+    -------
+    bool
+        Whether the identity, page order and measurements agree.
+    """
+
+    return (
+        facts is not None
+        and survey.inputs.facts_fingerprint == facts.fingerprint
+        and survey.inputs.pdf_sha256 == facts.pdf.sha256
+        and survey.inputs.pdf_bytes == facts.pdf.bytes
+        and survey.inputs.page_count == facts.pdf.page_count
+        and survey.facts == facts.facts
+        and _same_pages(facts=survey.facts, page_count=facts.pdf.page_count)
     )
 
 

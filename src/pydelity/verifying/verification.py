@@ -22,34 +22,39 @@ from loguru import logger
 # Package Library
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import BreakRequestSize
-from pydelity.costs.schemas import _Job, _PageTarget
+from pydelity.costs.schemas import Job, PageTarget
 from pydelity.errors import OutputError
 from pydelity.extracting.extraction import PlannedPage, page_file_name
-from pydelity.extracting.llm import _target_image
+from pydelity.extracting.llm import target_image
 from pydelity.extracting.rendering import (
     RENDERING_SETTINGS,
     PdfWorker,
-    _page_visibility_sha256,
+    page_visibility_sha256,
 )
 from pydelity.extracting.schemas import PageFile
 from pydelity.pipeline.current import Basis, OutputFolder
 from pydelity.schema_versions import BREAK_SCHEMA_VERSION
 from pydelity.surveying.schemas import Facts, PdfIdentity, PdfSurvey
 from pydelity.utils.answers import (
-    _matching_producer,
     issue_requests,
+    matching_producer,
     prove_requests,
 )
-from pydelity.utils.coroutines import _run_all, warn
+from pydelity.utils.coroutines import run_all, warn
 from pydelity.utils.files import digest, model_bytes
-from pydelity.utils.fingerprints import _ImagePart, _Producer, _Review, prompt_hash
+from pydelity.utils.fingerprints import (
+    ProducerRecord,
+    PromptImage,
+    ReviewRecord,
+    prompt_hash,
+)
 from pydelity.verifying.llm import (
     JUDGE,
     VERIFIER,
     BreakInput,
     StepModel,
-    _break_prompt,
     ask_model,
+    break_prompt,
 )
 from pydelity.verifying.prompts import (
     PROMPT_VERSION,
@@ -69,11 +74,11 @@ from pydelity.verifying.schemas import (
     Judgment,
 )
 from pydelity.verifying.validators import (
-    _rechecked,
     check_results,
     compare_verdicts,
     compare_with_hints,
     hint_results,
+    rechecked,
     review_issues,
     run_checks,
 )
@@ -110,7 +115,7 @@ class _Source:
     """The owned file and independent request records that survived inspection."""
 
     result: BreakFile
-    records: Sequence[_Review | None]
+    records: Sequence[ReviewRecord | None]
 
     def _may_disagree(self) -> bool:
         """Exclude identical answers with the same eligibility before extraction."""
@@ -119,8 +124,8 @@ class _Source:
         if review is None:
             return False
         first, second = self.records
-        return isinstance(second, _Producer) and (
-            not isinstance(first, _Producer)
+        return isinstance(second, ProducerRecord) and (
+            not isinstance(first, ProducerRecord)
             or first.evidence != second.evidence
             or first.exhausted_strict != second.exhausted_strict
             or self.result.verdict != review.verdict
@@ -361,7 +366,7 @@ def _can_disagree(
 def _current_break(
     *,
     pages: tuple["CurrentPage", "CurrentPage"],
-    records: Sequence[_Review],
+    records: Sequence[ReviewRecord],
     result: BreakFile,
     survey: PdfSurvey,
 ) -> bool:
@@ -395,13 +400,13 @@ async def _judge_break(planned: "PlannedBreak", *, run: _StepRun) -> BreakFile:
     request = await _break_input(planned=planned, run=run)
     first = planned._first
     second = planned._second
-    if JUDGE in planned._jobs:
+    if JUDGE in planned.jobs:
         judged = await ask_model(agent=JUDGE, model=run.model, request=request)
         first = _KeptVerdict(
             checks=check_results(attempts=judged.attempts, failures=judged.failures),
             verdict=judged.verdict,
         )
-        if VERIFIER in planned._jobs:
+        if VERIFIER in planned.jobs:
             _save_break(
                 _break_file(first=first, judgment="model", planned=planned),
                 folder=run.folder,
@@ -410,7 +415,7 @@ async def _judge_break(planned: "PlannedBreak", *, run: _StepRun) -> BreakFile:
             )
     if first is None:
         raise RuntimeError("Missing first break judgment.")
-    if VERIFIER in planned._jobs:
+    if VERIFIER in planned.jobs:
         checked = await ask_model(agent=VERIFIER, model=run.model, request=request)
         second = _KeptVerdict(
             checks=check_results(attempts=checked.attempts, failures=checked.failures),
@@ -424,7 +429,7 @@ async def _judge_break(planned: "PlannedBreak", *, run: _StepRun) -> BreakFile:
         break_file=break_file,
         outcome=f"{len(break_file.issues)} review issues, "
         f"{_verifier_outcome(break_file.verification)}, "
-        f"{run.model.model._progress(planned.earlier_page_index)}",
+        f"{run.model.model.progress(planned.earlier_page_index)}",
     )
     return break_file
 
@@ -433,7 +438,7 @@ def _judgment(
     *,
     agent: str,
     planned: "PlannedBreak",
-    record: _Review | None,
+    record: ReviewRecord | None,
     result: BreakFile | BreakVerification,
 ) -> _KeptVerdict | None:
     """Require a matching request and recheck just this producer's answer."""
@@ -444,7 +449,7 @@ def _judgment(
     expected = (
         planned.fingerprint
         if agent == JUDGE
-        else _break_prompt(
+        else break_prompt(
             agent=agent,
             images=images,
             inputs=planned.inputs,
@@ -452,10 +457,10 @@ def _judgment(
             recover_obscured=planned._recovers,
         )
     )
-    producer = _matching_producer(record, parts=images, prompt_sha256=expected)
+    producer = matching_producer(record, parts=images, prompt_sha256=expected)
     if producer is None:
         return None
-    checks = _rechecked(
+    checks = rechecked(
         earlier=planned.earlier.page_file,
         later=planned.later.page_file,
         record=producer,
@@ -567,7 +572,7 @@ def _plan_break(
         context=inputs.context, earlier=earlier.page_file, later=later.page_file
     )
     digest = (
-        _break_prompt(
+        break_prompt(
             agent=JUDGE,
             images=images,
             inputs=inputs,
@@ -591,47 +596,11 @@ def _plan_break(
         )
         result = _no_content_break(empty=empty, planned=planned, previous=previous)
         planned = replace(
-            planned, _available_for_assembly=result == previous, _result=result
+            planned, _available_for_assembly=result == previous, result=result
         )
     else:
         planned = _replay(planned=planned, source=source)
     return planned._requested(verify=verify)
-
-
-def _possible_decisions(
-    *,
-    breaks: Sequence["PlannedBreak"] | None,
-    config: Config,
-    folder: OutputFolder,
-    pdf: PdfIdentity,
-) -> int:
-    """Count breaks that might need arbitration before all verdicts are known.
-
-    With new reviews off, a fresh first judgment can disagree with a retained
-    second judgment. Until both pages are known, disclose that possibility.
-    Once both are current, use their actual plans.
-    """
-
-    count = pdf.page_count - 1
-    if config.verify_page_breaks:
-        return count
-    if config.overwrite:
-        return 0
-    known = {item.earlier_page_index: item for item in breaks or ()}
-    possible = 0
-    for index in range(count):
-        item = known.get(index)
-        if item is None:
-            possible += _can_disagree(
-                config=config, folder=folder, index=index, pdf=pdf
-            )
-        elif item._second is not None:
-            result = item._result
-            if result is None or (
-                result.verification is not None and result.verification.differences
-            ):
-                possible += 1
-    return possible
 
 
 def _replay(*, planned: "PlannedBreak", source: _Source | None) -> "PlannedBreak":
@@ -667,9 +636,9 @@ def _replay(*, planned: "PlannedBreak", source: _Source | None) -> "PlannedBreak
         planned,
         _available_for_assembly=result is not None and result == previous,
         _first=first,
-        _jobs=(JUDGE,) if first is None else (),
-        _result=result,
         _second=second,
+        jobs=(JUDGE,) if first is None else (),
+        result=result,
     )
 
 
@@ -689,7 +658,7 @@ def _save_break(
         completed={} if model is None else model.model.completed,
         origin=folder.origin(name, key=break_file.fingerprint),
         previous=[] if record is None else record.requests,
-        visibility_sha256=_page_visibility_sha256(),
+        visibility_sha256=page_visibility_sha256(),
     )
     folder.save(
         name, replace(_basis(break_file), requests=requests), data=break_file, hold=hold
@@ -704,7 +673,7 @@ def _saved_break(
     name = break_file_name(earlier_page_index)
     saved = prove_requests(
         folder.saved(name, model_type=BreakFile),
-        visibility_sha256=_page_visibility_sha256(),
+        visibility_sha256=page_visibility_sha256(),
     )
     if saved is not None:
         return _Source(records=saved.records, result=saved.file)
@@ -778,7 +747,7 @@ class CurrentPage:
     """
 
     page_file: PageFile
-    request: _Review = field(repr=False)
+    request: ReviewRecord = field(repr=False)
     sha256: str
 
     @property
@@ -788,10 +757,10 @@ class CurrentPage:
         return self.page_file.page_index
 
     @cached_property
-    def visible(self) -> _ImagePart:
+    def visible(self) -> PromptImage:
         """The page's own image as its extractor saw it."""
 
-        image = _target_image(inputs=self.page_file.inputs, record=self.request)
+        image = target_image(inputs=self.page_file.inputs, record=self.request)
         if image is None:
             raise OutputError("Missing visible page image.")._for_display()
         return image
@@ -805,12 +774,12 @@ class PlannedBreak:
     fingerprint: str
     inputs: BreakInputs
     later: CurrentPage
-    _images: tuple[_ImagePart, _ImagePart] | None
+    _images: tuple[PromptImage, PromptImage] | None
     _prompts: BreakPrompts
     _available_for_assembly: bool = False
     _first: _KeptVerdict | None = None
-    _jobs: tuple[str, ...] = ()
-    _result: BreakFile | None = None
+    jobs: tuple[str, ...] = ()
+    result: BreakFile | None = None
     _second: _KeptVerdict | None = None
 
     @property
@@ -823,7 +792,7 @@ class PlannedBreak:
         """Add a missing review only when requested for a nonempty pair."""
 
         if verify and self._images is not None and self._second is None:
-            return replace(self, _jobs=(*self._jobs, VERIFIER))
+            return replace(self, jobs=(*self.jobs, VERIFIER))
         return self
 
     @property
@@ -836,7 +805,7 @@ class PlannedBreak:
     def saved(self) -> BreakFile | None:
         """Return only a complete, unchanged file eligible for publication."""
 
-        return self._result if self._available_for_assembly and not self._jobs else None
+        return self.result if self._available_for_assembly and not self.jobs else None
 
 
 def break_file_name(earlier_page_index: int) -> str:
@@ -987,7 +956,7 @@ def plan_breaks(
             source=source,
             verify=config.verify_page_breaks,
         )
-        if not quiet and one._jobs == (VERIFIER,):
+        if not quiet and one.jobs == (VERIFIER,):
             logger.info(
                 "{label}: no verifier judged it, so the verifier judges it now and the "
                 "judge's verdict is kept"
@@ -1007,6 +976,58 @@ def plan_breaks(
         reused=reused,
     )
     return planned
+
+
+def possible_decisions(
+    *,
+    breaks: Sequence["PlannedBreak"] | None,
+    config: Config,
+    folder: OutputFolder,
+    pdf: PdfIdentity,
+) -> int:
+    """Count breaks that might need arbitration before all verdicts are known.
+
+    With new reviews off, a fresh first judgment can disagree with a retained
+    second judgment. Until both pages are known, disclose that possibility.
+    Once both are current, use their actual plans.
+
+    Parameters
+    ----------
+    breaks
+        The planned breaks, or ``None`` when the pages are not known yet.
+    config
+        The run's settings.
+    folder
+        The output folder.
+    pdf
+        The PDF and its number of pages.
+
+    Returns
+    -------
+    int
+        How many breaks can still need the third model.
+    """
+
+    count = pdf.page_count - 1
+    if config.verify_page_breaks:
+        return count
+    if config.overwrite:
+        return 0
+    known = {item.earlier_page_index: item for item in breaks or ()}
+    possible = 0
+    for index in range(count):
+        item = known.get(index)
+        if item is None:
+            possible += _can_disagree(
+                config=config, folder=folder, index=index, pdf=pdf
+            )
+        elif item._second is not None:
+            result = item.result
+            if result is None or (
+                result.verification is not None and result.verification.differences
+            ):
+                possible += 1
+    return possible
 
 
 def request_sizes(breaks: Sequence[PlannedBreak]) -> list[BreakRequestSize]:
@@ -1029,17 +1050,17 @@ def request_sizes(breaks: Sequence[PlannedBreak]) -> list[BreakRequestSize]:
     verdict_format = len(json.dumps(BreakVerdict.model_json_schema()))
     return [
         BreakRequestSize(
-            _job=_Job(
+            chars=_text_chars(planned._prompts) + verdict_format,
+            job=Job(
                 agent=JUDGE,
                 step="page_breaks",
-                target=_PageTarget(planned.earlier_page_index),
+                target=PageTarget(planned.earlier_page_index),
             ),
-            chars=_text_chars(planned._prompts) + verdict_format,
-            judge=JUDGE in planned._jobs,
-            verifier=VERIFIER in planned._jobs,
+            judge=JUDGE in planned.jobs,
+            verifier=VERIFIER in planned.jobs,
         )
         for planned in breaks
-        if planned._jobs
+        if planned.jobs
     ]
 
 
@@ -1174,7 +1195,7 @@ async def verify_breaks(
             break_file = await _judge_break(planned=planned, run=run)
         on_written(break_file)
 
-    await _run_all([limited(planned) for planned in breaks])
+    await run_all([limited(planned) for planned in breaks])
 
 
 def write_local_breaks(
@@ -1197,8 +1218,8 @@ def write_local_breaks(
 
     folder.make_folders([BREAKS_FOLDER_NAME])
     for planned in breaks:
-        result = planned._result
-        if planned.saved is not None or planned._jobs or result is None:
+        result = planned.result
+        if planned.saved is not None or planned.jobs or result is None:
             continue
         _save_break(result, folder=folder)
         _log_break(break_file=result, outcome="no request, updated local verdict file")

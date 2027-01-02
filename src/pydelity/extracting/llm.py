@@ -28,13 +28,13 @@ from pydantic_ai.messages import CachePoint, UserContent
 
 # Package Library
 from pydelity.config.schemas import ExtractionConfig
-from pydelity.costs.schemas import _PageTarget
+from pydelity.costs.schemas import PageTarget
 from pydelity.errors import ExtractionError
 from pydelity.extracting.agents import (
     create_extraction_agent,
     create_verifier_agent,
 )
-from pydelity.extracting.overlays import SHEET_LABEL, Overlays, _layout
+from pydelity.extracting.overlays import SHEET_LABEL, Overlays, overlay_layout
 from pydelity.extracting.prompts import (
     SUPPLEMENT,
     VISIBLE_TARGET,
@@ -51,22 +51,22 @@ from pydelity.extracting.schemas import (
     TextOnlyPageAnswer,
     TextOnlyVerifierVerdict,
     VerifierVerdict,
-    _figure_decoder,
+    figure_decoder,
 )
 from pydelity.extracting.text_layer import PageText, guide_lines
-from pydelity.providers.factory import _decoder_proof, _run_model
-from pydelity.providers.ledger_model import LedgerModel, _page_prompt, _Picture
-from pydelity.providers.profiles import ModelChoice, _AnswerFormat, parse_model
+from pydelity.providers.factory import decoder_proof, run_model
+from pydelity.providers.ledger_model import LedgerModel, Picture, page_prompt
+from pydelity.providers.profiles import AnswerFormat, ModelChoice, parse_model
 from pydelity.review import CheckFailure, ExtractionCheckName, ExtractionHintName
 from pydelity.utils.check_retries import RetryRule
 from pydelity.utils.fingerprints import (
-    _DecoderProof,
-    _ImagePart,
-    _PageMessage,
-    _Producer,
-    _RequestInputs,
-    _Review,
-    _TextPart,
+    DecoderProof,
+    PageMessage,
+    ProducerRecord,
+    PromptImage,
+    PromptText,
+    RequestInputs,
+    ReviewRecord,
     fingerprint,
 )
 from pydelity.utils.prompts import PromptPair
@@ -100,7 +100,7 @@ def _content(*, choice: ModelChoice, page: "PageInput", text: str) -> list[UserC
     for shown in page.neighbors:
         parts = [
             neighbor_label(shown.neighbor, context=page.context),
-            _Picture(
+            Picture(
                 choice=choice,
                 image=shown.image,
                 target=(shown.neighbor.page_index, shown.neighbor.rotation),
@@ -116,14 +116,14 @@ def _content(*, choice: ModelChoice, page: "PageInput", text: str) -> list[UserC
         text = _visible_label(text)
         extra = [
             SUPPLEMENT,
-            _Picture(
+            Picture(
                 choice=choice, image=page.supplement, kind="supplement", target=target
             ),
         ]
     return [
         *before,
         text,
-        _Picture(choice=choice, image=page.image, target=target),
+        Picture(choice=choice, image=page.image, target=target),
         *extra,
         *after,
         CachePoint(),
@@ -132,77 +132,26 @@ def _content(*, choice: ModelChoice, page: "PageInput", text: str) -> list[UserC
 
 def _figure_proof[OutputT](
     *, agent: Agent[None, OutputT], result: AgentRunResult[OutputT]
-) -> _DecoderProof | None:
+) -> DecoderProof | None:
     """Withhold a figure placement if the raw coordinate check is missing."""
 
-    rules = _figure_decoder(result.output)
+    rules = figure_decoder(result.output)
     if rules is None:
         return None
-    proof = _decoder_proof(agent=agent, result=result)
+    proof = decoder_proof(agent=agent, result=result)
     if proof is None or proof.decoder_sha256 != rules:
         raise ExtractionError("Cannot verify the figure coordinates.")._for_display()
     return proof
 
 
-def _page_matches(*, inputs: PageInputs, prompts: PromptPair, record: _Review) -> bool:
-    """Match the ordered page views and the prepared request without a client."""
-
-    if not record.evidence.streamed or not isinstance(
-        prompts.user_message, _PageMessage
-    ):
-        return False
-    context = inputs.context
-    review = not isinstance(record, _Producer)
-    choice = parse_model(inputs.model)
-    content = _recorded_content(
-        inputs=inputs, message=prompts.user_message, record=record
-    )
-    if not content:
-        return False
-    output = (
-        (VerifierVerdict if context.styles else TextOnlyVerifierVerdict)
-        if review
-        else (PageAnswer if context.styles else TextOnlyPageAnswer)
-    )
-    settings = inputs.settings
-    request = _RequestInputs(
-        agent=VERIFIER if review else EXTRACTOR,
-        bounds=None,
-        check_retries=settings.check_retries,
-        model=inputs.model,
-        page_index=context.page_index,
-        pdf_sha256=inputs.pdf_sha256,
-        recover_obscured=inputs.recover_obscured,
-        step="extraction",
-        target=None,
-    )
-    return record.prompt_sha256 == _page_prompt(
-        answer=_AnswerFormat(
-            check_retries=settings.check_retries,
-            instructions=prompts.system_message,
-            output_type=output,
-            strict=None,
-        ),
-        choice=choice,
-        content=content,
-        inputs=request,
-        settings=choice._settings(
-            effort=settings.effort,
-            max_output_tokens=settings.max_output_tokens,
-            step=request.step,
-        ),
-        streamed=True,
-    )
-
-
 def _recorded_content(
-    *, inputs: PageInputs, message: _PageMessage, record: _Review
-) -> list[UserContent | _ImagePart | _TextPart]:
+    *, inputs: PageInputs, message: PageMessage, record: ReviewRecord
+) -> list[UserContent | PromptImage | PromptText]:
     """Put every recorded image and section back in its original position."""
 
     context = inputs.context
     parts = iter(record.evidence.parts)
-    content: list[UserContent | _ImagePart | _TextPart] = []
+    content: list[UserContent | PromptImage | PromptText] = []
     neighbors = {n.page_index: n for n in inputs.neighbors}
     for index in sorted([*neighbors, context.page_index]):
         if index == context.page_index:
@@ -216,43 +165,24 @@ def _recorded_content(
         else:
             content.append(neighbor_label(context=context, neighbor=neighbors[index]))
         image = next(parts, None)
-        if not isinstance(image, _ImagePart) or image.kind != "visible":
+        if not isinstance(image, PromptImage) or image.kind != "visible":
             return []
         content.append(image)
         if index == context.page_index and inputs.supplement.status == "present":
             extra = next(parts, None)
-            if not isinstance(extra, _ImagePart) or not _same_supplement(
+            if not isinstance(extra, PromptImage) or not _same_supplement(
                 inputs=inputs, part=extra
             ):
                 return []
             content.extend([SUPPLEMENT, extra])
     content.append(CachePoint())
     tail = list(parts)
-    if isinstance(record, _Producer):
+    if isinstance(record, ProducerRecord):
         return [] if tail else content
-    if not tail or not isinstance(tail[0], _TextPart) or tail[0].kind != "legend":
+    if not tail or not isinstance(tail[0], PromptText) or tail[0].kind != "legend":
         return []
     content.append(tail[0])
     return _sheets(content=content, tail=tail)
-
-
-def _review_matches(
-    *, answer: PageAnswer, inputs: PageInputs, prompts: PromptPair, record: _Review
-) -> bool:
-    """Rebuild the submitted legend and compare the ordered marked copies."""
-
-    target = _target_image(inputs=inputs, record=record)
-    if target is None:
-        return False
-    legend, sheets, _ = _layout(
-        answer=answer, height_px=target.height_px, width_px=target.width_px
-    )
-    marked = [
-        part for part in record.evidence.parts if part.kind in {"legend", "sheet"}
-    ]
-    if len(marked) != len(sheets) + 1 or marked[0].sha256 != fingerprint(legend):
-        return False
-    return _page_matches(inputs=inputs, prompts=prompts, record=record)
 
 
 async def _run[OutputT](
@@ -295,7 +225,7 @@ async def _run[OutputT](
     index = page.context.page_index
     where = f"Page {index + 1} (index {index}), {agent_name}"
     try:
-        return await _run_model(agent=agent, content=content, streamed=True)
+        return await run_model(agent=agent, content=content, streamed=True)
     except ContentFilterError:
         raise ExtractionError(f"{where}: the model refused.")._for_display() from None
     except OutputTokenLimitExceeded:
@@ -311,7 +241,7 @@ async def _run[OutputT](
         )._for_display() from None
 
 
-def _same_supplement(*, inputs: PageInputs, part: _ImagePart) -> bool:
+def _same_supplement(*, inputs: PageInputs, part: PromptImage) -> bool:
     """Require the measured supplementary view and both dimensions."""
 
     extra = inputs.supplement
@@ -332,35 +262,23 @@ def _sheet_label(*, number: int, total: int) -> str:
 
 def _sheets(
     *,
-    content: list[UserContent | _ImagePart | _TextPart],
-    tail: list[_ImagePart | _TextPart],
-) -> list[UserContent | _ImagePart | _TextPart]:
+    content: list[UserContent | PromptImage | PromptText],
+    tail: list[PromptImage | PromptText],
+) -> list[UserContent | PromptImage | PromptText]:
     """Append the sheet labels and images in the recorded order."""
 
     for number, sheet in enumerate(tail[1:], start=1):
-        if not isinstance(sheet, _ImagePart) or sheet.kind != "sheet":
+        if not isinstance(sheet, PromptImage) or sheet.kind != "sheet":
             return []
         content.extend([_sheet_label(number=number, total=len(tail) - 1), sheet])
     return content
-
-
-def _target_image(*, inputs: PageInputs, record: _Review) -> _ImagePart | None:
-    """Find the target between the earlier and later visible pages."""
-
-    images = [
-        part
-        for part in record.evidence.parts
-        if isinstance(part, _ImagePart) and part.kind == "visible"
-    ]
-    before = sum(n.page_index < inputs.context.page_index for n in inputs.neighbors)
-    return images[before] if len(images) == len(inputs.neighbors) + 1 else None
 
 
 def _visible_label(text: str) -> str:
     """Bind the target label to the text whenever a supplement follows."""
 
     label = "\n" + VISIBLE_TARGET
-    return text._with_label(label) if isinstance(text, _PageMessage) else text + label
+    return text.with_label(label) if isinstance(text, PageMessage) else text + label
 
 
 @dataclass(frozen=True)
@@ -384,7 +302,7 @@ class ModelPage:
 
     answer: PageAnswer
     attempts: int
-    decoder: _DecoderProof | None
+    decoder: DecoderProof | None
     exhausted_strict: list[str]
     failures: dict[ExtractionCheckName, list[CheckFailure]]
 
@@ -408,7 +326,7 @@ class ModelVerdict:
 
     attempts: int
     correction_failures: dict[ExtractionCheckName, list[CheckFailure]] | None
-    decoder: _DecoderProof | None
+    decoder: DecoderProof | None
     verdict: VerifierVerdict
 
 
@@ -508,7 +426,7 @@ async def ask_extractor(*, model: StepModel, page: PageInput) -> ModelPage:
         context=context,
         instructions=prompts.system_message,
         model=model.model.for_agent(
-            agent=EXTRACTOR, target=_PageTarget(context.page_index)
+            agent=EXTRACTOR, target=PageTarget(context.page_index)
         ),
         page_text=page_text,
         retry_rule=retry_rule,
@@ -524,7 +442,7 @@ async def ask_extractor(*, model: StepModel, page: PageInput) -> ModelPage:
         answer=result.output,
         attempts=result.usage.requests,
         decoder=_figure_proof(agent=agent, result=result),
-        exhausted_strict=retry_rule._exhausted_strict(
+        exhausted_strict=retry_rule.exhausted_strict(
             check_retries=model.settings.check_retries, result=result
         ),
         failures=retry_rule.kept,
@@ -589,8 +507,8 @@ async def ask_verifier(  # noqa: PLR0913 - page, model and the submitted evidenc
         context=context,
         instructions=prompts.system_message,
         model=model.model.for_agent(
-            agent=VERIFIER, target=_PageTarget(context.page_index)
-        )._reviewing(answer),
+            agent=VERIFIER, target=PageTarget(context.page_index)
+        ).reviewing(answer),
         page_text=page_text,
         retry_rule=retry_rule,
     )
@@ -599,7 +517,7 @@ async def ask_verifier(  # noqa: PLR0913 - page, model and the submitted evidenc
     for number, sheet in enumerate(overlays.sheets, start=1):
         content.append(_sheet_label(number=number, total=len(overlays.sheets)))
         content.append(
-            _Picture(
+            Picture(
                 choice=model.choice,
                 image=sheet,
                 kind="sheet",
@@ -620,3 +538,132 @@ async def ask_verifier(  # noqa: PLR0913 - page, model and the submitted evidenc
         decoder=_figure_proof(agent=agent, result=result),
         verdict=verdict,
     )
+
+
+def page_matches(
+    *, inputs: PageInputs, prompts: PromptPair, record: ReviewRecord
+) -> bool:
+    """Tell whether a saved record is for the page request that would be sent today.
+
+    Parameters
+    ----------
+    inputs
+        What the page's answer depends on.
+    prompts
+        Today's prompts for the page.
+    record
+        The saved record of the request.
+
+    Returns
+    -------
+    bool
+        Whether the prompts, page images and settings are the same.
+    """
+
+    if not record.evidence.streamed or not isinstance(
+        prompts.user_message, PageMessage
+    ):
+        return False
+    context = inputs.context
+    review = not isinstance(record, ProducerRecord)
+    choice = parse_model(inputs.model)
+    content = _recorded_content(
+        inputs=inputs, message=prompts.user_message, record=record
+    )
+    if not content:
+        return False
+    output = (
+        (VerifierVerdict if context.styles else TextOnlyVerifierVerdict)
+        if review
+        else (PageAnswer if context.styles else TextOnlyPageAnswer)
+    )
+    settings = inputs.settings
+    request = RequestInputs(
+        agent=VERIFIER if review else EXTRACTOR,
+        bounds=None,
+        check_retries=settings.check_retries,
+        model=inputs.model,
+        page_index=context.page_index,
+        pdf_sha256=inputs.pdf_sha256,
+        recover_obscured=inputs.recover_obscured,
+        step="extraction",
+        target=None,
+    )
+    return record.prompt_sha256 == page_prompt(
+        answer=AnswerFormat(
+            check_retries=settings.check_retries,
+            instructions=prompts.system_message,
+            output_type=output,
+            strict=None,
+        ),
+        choice=choice,
+        content=content,
+        inputs=request,
+        settings=choice.settings(
+            effort=settings.effort,
+            max_output_tokens=settings.max_output_tokens,
+            step=request.step,
+        ),
+        streamed=True,
+    )
+
+
+def review_matches(
+    *, answer: PageAnswer, inputs: PageInputs, prompts: PromptPair, record: ReviewRecord
+) -> bool:
+    """Tell whether a saved review saw this answer and its marked page images.
+
+    Parameters
+    ----------
+    answer
+        The answer that was reviewed.
+    inputs
+        What the page's answer depends on.
+    prompts
+        Today's review prompts for the page.
+    record
+        The saved record of the review request.
+
+    Returns
+    -------
+    bool
+        Whether the legend, marked images and request are the same.
+    """
+
+    target = target_image(inputs=inputs, record=record)
+    if target is None:
+        return False
+    legend, sheets, _ = overlay_layout(
+        answer=answer, height_px=target.height_px, width_px=target.width_px
+    )
+    marked = [
+        part for part in record.evidence.parts if part.kind in {"legend", "sheet"}
+    ]
+    if len(marked) != len(sheets) + 1 or marked[0].sha256 != fingerprint(legend):
+        return False
+    return page_matches(inputs=inputs, prompts=prompts, record=record)
+
+
+def target_image(*, inputs: PageInputs, record: ReviewRecord) -> PromptImage | None:
+    """Find the image of the page itself among its neighbors' images.
+
+    Parameters
+    ----------
+    inputs
+        What the page's answer depends on, with its neighbors.
+    record
+        The saved record of the request.
+
+    Returns
+    -------
+    PromptImage | None
+        The page's image, or ``None`` if the record does not hold one image per page.
+    """
+
+    images = [
+        part
+        for part in record.evidence.parts
+        if isinstance(part, PromptImage) and part.kind == "visible"
+    ]
+    before = sum(n.page_index < inputs.context.page_index for n in inputs.neighbors)
+    return images[before] if len(images) == len(inputs.neighbors) + 1 else None

@@ -96,33 +96,6 @@ def _edges(box: pymupdf.Rect, *, margin: float) -> list[pymupdf.Rect]:
     ]
 
 
-def _layout(
-    *, answer: PageAnswer, height_px: int, width_px: int
-) -> tuple[str, list[_Sheet], float]:
-    """Recreate the legend and sheet order without drawing any images."""
-
-    page = pymupdf.Rect(0, 0, width_px, height_px)
-    size = min(
-        page.width / 12, page.height / 12, max(12, max(page.width, page.height) / 90)
-    )
-    sheets: list[_Sheet] = []
-    lines = [LEGEND_HEADER]
-    for entry in proposals(answer):
-        label = ("I" if entry.kind == "item" else "C") + str(entry.position)
-        text = f"{label} {entry.kind} {entry.position} ref={json.dumps(entry.ref)}"
-        if entry.ref_problem:
-            text += f" (ref {entry.ref_problem})"
-        if entry.problem:
-            text += f" omitted because {entry.box} {entry.problem}"
-        else:
-            number = _place(
-                entry=entry, label=label, page=page, sheets=sheets, size=size
-            )
-            text += f" on sheet {number}"
-        lines.append(text)
-    return "\n".join(lines), sheets, size
-
-
 def _locations(
     box: pymupdf.Rect, *, label: str, page: pymupdf.Rect, size: float
 ) -> Iterator[tuple[pymupdf.Point, pymupdf.Rect]]:
@@ -183,7 +156,7 @@ def _render(sheet: _Sheet, *, image: UprightImage, size: float) -> UprightImage:
         data = page.get_pixmap().tobytes(
             "jpeg", jpg_quality=rendering.RENDERING_SETTINGS.jpeg_quality
         )
-    return image._marked(data)
+    return image.marked(data)
 
 
 @dataclass(frozen=True)
@@ -196,10 +169,52 @@ class Overlays:
 
 def mark_proposals(*, answer: PageAnswer, image: UprightImage) -> Overlays:
     """Lay out the submitted answer on the PDF worker before review retries."""
-    legend, sheets, size = _layout(
+    legend, sheets, size = overlay_layout(
         answer=answer, height_px=image.height_px, width_px=image.width_px
     )
     return Overlays(
         legend=legend,
         sheets=[_render(sheet, image=image, size=size) for sheet in sheets],
     )
+
+
+def overlay_layout(
+    *, answer: PageAnswer, height_px: int, width_px: int
+) -> tuple[str, list[_Sheet], float]:
+    """Place each proposal's label without drawing any images.
+
+    Parameters
+    ----------
+    answer
+        The page's answer, whose boxes are marked.
+    height_px
+        The page image's height.
+    width_px
+        The page image's width.
+
+    Returns
+    -------
+    tuple[str, list[_Sheet], float]
+        The legend, the sheets with their labels, and the font size.
+    """
+
+    page = pymupdf.Rect(0, 0, width_px, height_px)
+    size = min(
+        page.width / 12, page.height / 12, max(12, max(page.width, page.height) / 90)
+    )
+    sheets: list[_Sheet] = []
+    lines = [LEGEND_HEADER]
+    for entry in proposals(answer):
+        label = ("I" if entry.kind == "item" else "C") + str(entry.position)
+        text = f"{label} {entry.kind} {entry.position} ref={json.dumps(entry.ref)}"
+        if entry.ref_problem:
+            text += f" (ref {entry.ref_problem})"
+        if entry.problem:
+            text += f" omitted because {entry.box} {entry.problem}"
+        else:
+            number = _place(
+                entry=entry, label=label, page=page, sheets=sheets, size=size
+            )
+            text += f" on sheet {number}"
+        lines.append(text)
+    return "\n".join(lines), sheets, size

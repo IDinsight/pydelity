@@ -88,13 +88,13 @@ from pydelity.projecting.places import (
     identifying_places,
     whitespace_free_form,
 )
-from pydelity.projecting.positions import _Passage, resolve_text
+from pydelity.projecting.positions import Passage, resolve_text
 from pydelity.projecting.prompts import (
-    _copy_paths,
-    _verbatim_node,
     citation_property,
+    copy_form_paths,
     object_node,
     support_property,
+    verbatim_node,
 )
 from pydelity.projecting.support import Contributions, contributions
 from pydelity.proposing.validators import (
@@ -104,7 +104,7 @@ from pydelity.proposing.validators import (
     ref_pointer,
     ref_target,
 )
-from pydelity.review import CheckFailure, ProjectionCheckName, _Reason
+from pydelity.review import CheckFailure, ProjectionCheckName, Reason
 from pydelity.utils.check_retries import failure_groups
 from pydelity.utils.fingerprints import fingerprint, same_json
 from pydelity.verifying.prompts import json_line
@@ -261,7 +261,7 @@ class _Location:
             return self
         containers = dict(self.containers)
         for pointer, node in nodes:
-            if _verbatim_node(node):
+            if verbatim_node(node):
                 return replace(self, verbatim=pointer)
             if "properties" in node or "items" in node:
                 containers[pointer] = node
@@ -559,6 +559,31 @@ class AnswerWalk:
             if resolved.key_fields.get(at) == keys
         }
 
+    def verbatim_places(self) -> dict[str, set[str]]:
+        """Group the printed places that copies and quotes use by record.
+
+        Returns
+        -------
+        dict[str, set[str]]
+            The places by the pointer of the record that holds the copy or quote.
+        """
+
+        found: dict[str, set[str]] = {}
+        for cited in self.cited.values():
+            if cited.kind == "object":
+                continue
+            owner = cited.pointer.rpartition("/")[0]
+            while owner and owner not in self.records:
+                owner = owner.rpartition("/")[0]
+            if cited.sequence is not None:
+                found.setdefault(owner, set()).update(cited.places)
+            elif cited.passage is not None and cited.passage.offsets is not None:
+                # A quote from a row can use only one of its cells.
+                used = found.setdefault(owner, set())
+                used.update(cited.passage.offsets)
+                used.update(part.place for part in cited.passage.partials)
+        return found
+
 
 @dataclass(frozen=True)
 class ArrayItems:
@@ -634,7 +659,7 @@ class Cited:
     quote: str | None
     reading: tuple[str, int] | None
     schema_path: str | None
-    passage: _Passage | None = None
+    passage: Passage | None = None
     sequence: UnitReading | None = None
 
 
@@ -1590,6 +1615,7 @@ def _reading_ref(value: JsonValue) -> tuple[str, int] | None:
     if not isinstance(value, dict) or set(value) != {"table", "ordinal"}:
         return None
     table, ordinal = value["table"], value["ordinal"]
+    # `isinstance` would accept `true` as reading 1.
     if isinstance(table, str) and type(ordinal) is int and ordinal >= 0:
         return table, ordinal
     return None
@@ -2031,7 +2057,7 @@ def _validated(
     return not walk.problems
 
 
-def _verbatim_problem(cited: Cited, *, places: Mapping[str, Place]) -> _Reason | None:
+def _verbatim_problem(cited: Cited, *, places: Mapping[str, Place]) -> Reason | None:
     """Check a copy or a quote against the text of its places.
 
     Parameters
@@ -2043,7 +2069,7 @@ def _verbatim_problem(cited: Cited, *, places: Mapping[str, Place]) -> _Reason |
 
     Returns
     -------
-    _Reason | None
+    Reason | None
         What is wrong, or ``None`` when it fits or names a place that is not in the
         document.
     """
@@ -2052,14 +2078,14 @@ def _verbatim_problem(cited: Cited, *, places: Mapping[str, Place]) -> _Reason |
         return (
             None
             if cited.sequence is not None
-            else _Reason(
+            else Reason(
                 condition="reading",
                 message="the reading must name a visible table and ordinal, quote its "
                 "complete text and cite its cells once each in first-use order",
             )
         )
     if cited.quote is not None and not whitespace_free_form(cited.quote):
-        return _Reason(
+        return Reason(
             condition="empty_quote",
             message=f"the quote {json_line(cited.quote)} holds no text once "
             "whitespace is left out",
@@ -2071,7 +2097,7 @@ def _verbatim_problem(cited: Cited, *, places: Mapping[str, Place]) -> _Reason |
         return (
             None
             if any(key not in places for key in cited.places)
-            else _Reason(
+            else Reason(
                 condition="outside_window",
                 message="the cited text includes a source outside this window",
             )
@@ -2080,7 +2106,7 @@ def _verbatim_problem(cited: Cited, *, places: Mapping[str, Place]) -> _Reason |
         return None
     if cited.kind == "quote":
         lines = [part.line for part in source.parts]
-        return _Reason(
+        return Reason(
             condition="quote_mismatch",
             message=f"the quote {json_line(cited.quote)} is not word for word in the "
             f"printed lines of its places, {json_line(lines)}. Quote the text "
@@ -2088,7 +2114,7 @@ def _verbatim_problem(cited: Cited, *, places: Mapping[str, Place]) -> _Reason |
         )
     count = len(source.parts)
     holds = f"{count} texts" if count else "no printed text"
-    return _Reason(
+    return Reason(
         condition="copy_count",
         message=f"the copy names {json_line(cited.places[0])}, which holds {holds}. "
         "Copy a place with one text, such as one of its entries or cells, "
@@ -2239,6 +2265,8 @@ def _walk_container(
     else:
         _walk_array(location=location, nodes=nodes, value=value, walk=walk)
 
+    # Without trees, this call tests one combination for `_can_fill_choice`. Testing
+    # again here would excuse every missing field.
     if not walk.local or not trees or len(walk.problems) == before:
         return
     if not any("anyOf" in node for _, node in nodes):
@@ -2298,6 +2326,8 @@ def _walk_record(
         None,
     )
     home = schema_path if schema_path is not None else (nodes[0][0] if nodes else "")
+    # List a record before its children. A picture inside takes its cell from a record
+    # already listed.
     walk.records[at] = value
     needed = set(item.keys)
     for name, child in value.items():
@@ -2510,7 +2540,13 @@ def resolve_answer(
     )
     return ResolvedAnswer(
         cite=cite,
-        given=contributions(walk, cite=cite, name=support, places=places),
+        given=contributions(
+            walk.records,
+            bad_forms=walk.bad_forms,
+            cite=cite,
+            name=support,
+            places=places,
+        ),
         places=places,
         support=support,
         value=value,
@@ -2720,7 +2756,7 @@ def walk_answer(
         value that does not fit the answer form.
     """
 
-    copies, shared_paths = _copy_paths(schema)
+    copies, shared_paths = copy_form_paths(schema)
     copy_paths = frozenset(copies)
     shared = frozenset(shared_paths)
 

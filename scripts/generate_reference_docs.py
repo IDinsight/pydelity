@@ -1798,7 +1798,7 @@ def schema_checks_page() -> _Page:
                 "``schema_proposed.json``, is read before the checks, without "
                 "being changed."
             ),
-            _prose(_check_text(schema_checks._schema_object.__doc__)),
+            _prose(_check_text(schema_checks.schema_object.__doc__)),
             "## Other review issues",
             "### `section_left_out`",
             _prose(

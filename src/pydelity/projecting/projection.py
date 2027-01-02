@@ -63,15 +63,15 @@ from pydelity.assembling.schemas import (
     DocumentFile,
     ProjectionCheckResult,
     RejectedCorrection,
-    _verifier_outcome,
+    verifier_outcome,
 )
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import WindowRequestSize, estimate_projection
-from pydelity.costs.schemas import StepEstimate, _Job, _ProjectionTarget
+from pydelity.costs.schemas import Job, ProjectionTarget, StepEstimate
 from pydelity.errors import ProjectionError
 from pydelity.pipeline.current import Basis, OutputFolder
 from pydelity.projecting.agents import PROJECTOR
-from pydelity.projecting.decoding import _correction_matches, can_publish
+from pydelity.projecting.decoding import can_publish
 from pydelity.projecting.llm import (
     WindowRequest,
     ask_projector,
@@ -108,12 +108,12 @@ from pydelity.projecting.schemas import (
     WindowAnswerFile,
     WindowInputs,
     WindowVerifierVerdict,
-    _window_decoder,
+    window_decoder,
 )
 from pydelity.projecting.validators import ResolvedAnswer, check_results
 from pydelity.proposing.domain_schema import SCHEMA_NOTES_FILE_NAME
 from pydelity.proposing.schemas import SchemaNotesFile
-from pydelity.providers.ledger_model import _Signature
+from pydelity.providers.ledger_model import RequestSignature
 from pydelity.review import CheckFailure, ProjectionCheckName, ReviewIssue
 from pydelity.schema_versions import (
     DOMAIN_COVERAGE_SCHEMA_VERSION,
@@ -122,18 +122,18 @@ from pydelity.schema_versions import (
 )
 from pydelity.surveying.schemas import Facts
 from pydelity.utils.answers import (
-    _matching_producer,
-    _matching_review,
-    _select_file,
-    _Submission,
+    Submission,
+    matching_producer,
+    matching_review,
     prove_requests,
+    select_file,
 )
 from pydelity.utils.check_retries import mark_kept
-from pydelity.utils.coroutines import _run_each, warn
+from pydelity.utils.coroutines import run_each, warn
 from pydelity.utils.files import answer_file_name, digest, model_bytes
 from pydelity.utils.fingerprints import (
-    _DecoderProof,
-    _Review,
+    DecoderProof,
+    ReviewRecord,
     fingerprint,
     prompt_hash,
 )
@@ -292,10 +292,10 @@ def _build_projection(plan: "ProjectionPlan") -> _Projection:
 def _check_decoding(
     *,
     attempts: int,
-    expected: _Signature,
+    expected: RequestSignature,
     model: StepModel,
     outcome: WindowAnswer | WindowVerifierVerdict | RejectedCorrection,
-    proof: _DecoderProof | None,
+    proof: DecoderProof | None,
 ) -> None:
     """Require this window agent's checks before either answer-file write."""
 
@@ -309,15 +309,32 @@ def _check_decoding(
         or proof.streamed != expected.streamed
         or (rejected and attempts != model.settings.check_retries + 1)
         or proof.rejected != rejected
-        or not proof._matches(
+        or not proof.matches(
             attempts=attempts,
-            decoder_sha256=_window_decoder(
+            decoder_sha256=window_decoder(
                 model.choice.setting, streamed=proof.streamed, verifier=verifier
             ),
-            outcome=outcome._submission() if rejected else outcome,
+            outcome=outcome.submission() if rejected else outcome,
         )
     ):
         raise ProjectionError(f"Cannot verify the {agent} response.")._for_display()
+
+
+def _correction_matches(
+    review: AnswerVerification[WindowVerifierVerdict] | RejectedCorrection,
+    *,
+    check_retries: int,
+) -> bool:
+    """Require a readable correction or a checked rejection on the final attempt.
+
+    The request record separately proves the historical decoder and verdict.
+    Only the safe description of an unsafe correction can be retained.
+    """
+
+    if isinstance(review, RejectedCorrection):
+        return review.attempts == check_retries + 1
+    corrected = review.verdict.corrected
+    return corrected is None or can_publish(corrected)
 
 
 def _domain_fingerprint(
@@ -492,7 +509,7 @@ def _plan(  # noqa: PLR0913 - what is projected and how much of it is reused
             verifier_instructions=verifier_message,
             window=window,
         )
-        signature = request._signature(inputs=window_inputs, review=None)
+        signature = request.signature(inputs=window_inputs, review=None)
         windows.append(
             PlannedWindow(
                 _producer=signature,
@@ -573,10 +590,10 @@ def _same_output(
 
 def _saved_answers(
     folder: OutputFolder, *, quiet: bool
-) -> dict[str, list[_Submission[WindowAnswerFile]]]:
+) -> dict[str, list[Submission[WindowAnswerFile]]]:
     """Group saved answers and independent reviews by their proven window ID."""
 
-    sources: dict[str, list[_Submission[WindowAnswerFile]]] = {}
+    sources: dict[str, list[Submission[WindowAnswerFile]]] = {}
     for name in folder.answers(folder=PROJECTION_FOLDER_NAME, kind=_WINDOW_KIND):
         found = prove_requests(folder.saved(name, model_type=WindowAnswerFile))
         if found is None:
@@ -873,35 +890,35 @@ class PlannedWindow:
     inputs: WindowInputs
     request: WindowRequest
     saved: WindowAnswerFile | None
-    _producer: _Signature
-    _reviewed: _Submission[WindowAnswerFile] | None = None
+    _producer: RequestSignature
+    _reviewed: Submission[WindowAnswerFile] | None = None
     _rewrite: bool = False
-    _sources: tuple[_Submission[WindowAnswerFile], ...] = ()
+    _sources: tuple[Submission[WindowAnswerFile], ...] = ()
 
     def _matching_review(
         self, original: WindowAnswerFile
-    ) -> tuple[_Submission[WindowAnswerFile], _WindowReview] | None:
+    ) -> tuple[Submission[WindowAnswerFile], _WindowReview] | None:
         """Match the actual proposal, shown failures, verifier prompt and transport."""
 
         @cache
-        def expected() -> _Signature:
+        def expected() -> RequestSignature:
             """Show the reviewer this answer with its current findings."""
 
-            return self.request._signature(
+            return self.request.signature(
                 inputs=self.inputs, review=submitted_text(original)
             )
 
         retries = self.inputs.settings.check_retries
-        return _matching_review(
+        return matching_review(
             answer=original.answer,
             check_retries=retries,
             matches=lambda record, review: (
                 record.fingerprint == expected().fingerprint
-                and record._repeats(prompt_sha256=expected().prompt_sha256)
+                and record.repeats(prompt_sha256=expected().prompt_sha256)
                 and _correction_matches(review, check_retries=retries)
             ),
             sources=(
-                (source, source._reviewer, source.file.verification)
+                (source, source.reviewer, source.file.verification)
                 for source in self._sources
             ),
         )
@@ -917,19 +934,19 @@ class PlannedWindow:
             kind=_WINDOW_KIND,
             page_index=None,
             target=self.request.window.id,
-            verification=_verifier_outcome(file.verification),
+            verification=verifier_outcome(file.verification),
         )
 
-    def _records(self) -> list[_Review]:
+    def _records(self) -> list[ReviewRecord]:
         """List the saved requests behind the answer and the review it keeps."""
 
         records = [
-            source._producer
+            source.producer
             for source in self._sources
             if source.file.fingerprint == self.fingerprint
         ]
         if self._reviewed is not None:
-            records.append(self._reviewed._reviewer)
+            records.append(self._reviewed.reviewer)
         return [record for record in records if record is not None]
 
     def _select(
@@ -947,7 +964,7 @@ class PlannedWindow:
         source, review = self._matching_review(original) or (None, None)
         # A correction that could not be read cannot replace the original.
         rejected = review if isinstance(review, RejectedCorrection) else None
-        file = _select_file(
+        file = select_file(
             check=check,
             check_retries=self.inputs.settings.check_retries,
             exhausted_strict=exhausted,
@@ -971,8 +988,8 @@ class PlannedWindow:
 
         for source in self._sources:
             file = source.file
-            producer = _matching_producer(
-                source._producer, prompt_sha256=self._producer.prompt_sha256
+            producer = matching_producer(
+                source.producer, prompt_sha256=self._producer.prompt_sha256
             )
             if (
                 producer is None
@@ -1030,12 +1047,12 @@ class PlannedWindow:
         instructions = request.prompts.system_message
         verifier = request.verifier_instructions
         return WindowRequestSize(
-            _job=_Job(
+            answered=saved is not None,
+            job=Job(
                 agent=PROJECTOR,
                 step="projection",
-                target=_ProjectionTarget(request.window.id),
+                target=ProjectionTarget(request.window.id),
             ),
-            answered=saved is not None,
             own_chars=len(request.prompts.user_message),
             printed_chars=request.window.chars,
             prompt_sha256=prompt_hash(instructions, answer_format),
@@ -1106,7 +1123,7 @@ class PlannedWindow:
             verification = reviewed.verification
             _check_decoding(
                 attempts=verification.attempts,
-                expected=request._signature(inputs=self.inputs, review=shown),
+                expected=request.signature(inputs=self.inputs, review=shown),
                 model=model,
                 outcome=verification
                 if isinstance(verification, RejectedCorrection)
@@ -1127,7 +1144,7 @@ class PlannedWindow:
             model=model,
             previous=planned._records(),
             review=review,
-            target=_ProjectionTarget(request.window.id),
+            target=ProjectionTarget(request.window.id),
             verify=verify,
         )
         logger.info(
@@ -1413,7 +1430,7 @@ async def make_projection(
     if pending:
         if model is None:
             raise RuntimeError("projection's requests need a model")
-        answered = await _run_each(
+        answered = await run_each(
             partial(PlannedWindow.write, model=model, verify=plan.verify),
             items=pending,
             limit=model.concurrent_requests,
@@ -1431,7 +1448,7 @@ async def make_projection(
         asked=bool(pending),
         coverage=coverage,
         domain=domain,
-        reviewed=model.model._reviews() if model is not None else 0,
+        reviewed=model.model.reviews() if model is not None else 0,
     )
 
 

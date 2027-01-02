@@ -292,6 +292,8 @@ def single_file(stat: os.stat_result) -> bool:
         False for a folder, a link or a hard-linked file.
     """
 
+    # File number 0 means that the file system can't tell its files apart, so this could
+    # be one of the caller's own files.
     return S_ISREG(stat.st_mode) and stat.st_nlink == 1 and stat.st_ino != 0
 
 

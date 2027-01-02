@@ -47,23 +47,23 @@ from pydelity.assembling.schemas import (
     AnswerVerification,
     ProjectionCheckResult,
     RejectedCorrection,
-    _window_review,
+    window_review,
 )
 from pydelity.providers.profiles import OPENAI_STREAM_VERSION, Effort, parse_model
 from pydelity.review import CheckFailure, ProjectionCheckName, ReviewIssue
 from pydelity.styles import StyleRun
 from pydelity.utils.fingerprints import (
     JSON_DECIMAL_LIMIT,
-    _Evidence,
-    _Origin,
-    _Outcome,
-    _RequestInputs,
+    FileOrigin,
+    RecordedOutcome,
+    RequestEvidence,
+    RequestInputs,
     fingerprint,
 )
 
 # Validate position and type with a tuple schema. Keep pairs as JSON
 # lists in Python so the decoded ID matches the key path.
-type _ItemSegment = (
+type ItemSegment = (
     dict[str, JsonValue]
     | Annotated[
         list[dict[str, JsonValue] | int],
@@ -106,39 +106,6 @@ class _Output(BaseModel):
     model_config = ConfigDict(use_attribute_docstrings=True)
 
 
-class _Destination(_Output):
-    """The mapping decision for one piece of an unplaced unit."""
-
-    page_index: int
-    """The page the piece is on (0-based)."""
-
-    path: str | None
-    """The domain schema path its entry in the notes gives, or ``None`` when it has no
-    entry or the entry leaves it out."""
-
-    reason: str | None
-    """Why the piece is left out or has no place, when a reason is known."""
-
-    status: PlacementOutcome
-    """Whether the notes place the piece, leave it out, give it no place or name a path
-    that is not in the domain schema."""
-
-
-def _decoder_sha256(*, stream_version: int | None, verifier: bool) -> str:
-    """Identify just the checks applicable to a particular projection output."""
-
-    rules = {
-        "finite_limit": str(JSON_DECIMAL_LIMIT),
-        "integer_digits": sys.get_int_max_str_digits(),
-        "projection_decoder_version": PROJECTION_DECODER_VERSION,
-    }
-    if stream_version is not None:
-        rules["openai_stream_version"] = stream_version
-    if verifier:
-        rules["projection_verdict_version"] = PROJECTION_VERDICT_VERSION
-    return fingerprint(rules)
-
-
 def _occurrence(value: object) -> tuple[object, int]:
     """Read a pair before a boolean or numeric string can become a count."""
 
@@ -148,21 +115,10 @@ def _occurrence(value: object) -> tuple[object, int]:
     raise ValueError("Expected a base object and its integer occurrence number.")
 
 
-def _sent_window(evidence: _Evidence, request: _RequestInputs) -> bool:
+def _sent_window(evidence: RequestEvidence, request: RequestInputs) -> bool:
     """Require a streamed request about a named window, without page images."""
 
-    return evidence.streamed and evidence._sections == [] and request.target is not None
-
-
-def _window_decoder(model: str, *, streamed: bool, verifier: bool) -> str:
-    """Return the checks required for this role and actual response mode."""
-
-    version = (
-        OPENAI_STREAM_VERSION
-        if streamed and parse_model(model).provider == "openai"
-        else None
-    )
-    return _decoder_sha256(stream_version=version, verifier=verifier)
+    return evidence.streamed and evidence.sections == [] and request.target is not None
 
 
 class Citation(_Output):
@@ -212,13 +168,31 @@ class CoverageComponent(Citation):
     ``None`` for a part that is not text."""
 
 
+class Destination(_Output):
+    """The mapping decision for one piece of an unplaced unit."""
+
+    page_index: int
+    """The page the piece is on (0-based)."""
+
+    path: str | None
+    """The domain schema path its entry in the notes gives, or ``None`` when it has no
+    entry or the entry leaves it out."""
+
+    reason: str | None
+    """Why the piece is left out or has no place, when a reason is known."""
+
+    status: PlacementOutcome
+    """Whether the notes place the piece, leave it out, give it no place or name a path
+    that is not in the domain schema."""
+
+
 class CoveragePlace(CoverageComponent):
     """One part of a place that no value in ``domain.json`` accounts for.
 
     A place has one entry for each part that is missing.
     """
 
-    destinations: list[_Destination]
+    destinations: list[Destination]
     """Each piece's route when placement failed or the pieces disagree."""
 
     entry_reason: str | None
@@ -390,7 +364,7 @@ class DomainObject(_Output):
     """The key path as compact Unicode JSON with sorted keys. The root has ID
     ``[]``. A grade might have ID ``["grades",{"grade":"Grade 3"}]``."""
 
-    key_path: list[str | _ItemSegment]
+    key_path: list[str | ItemSegment]
     """Literal property names and one segment per array item from the root.
 
     An item's base holds its normalized key fields, its earliest identifying
@@ -635,7 +609,7 @@ class WindowAnswerFile(_Output):
         """
 
         # Keep the timestamp in JSON mode during strict validation of a file.
-        return _window_review({"verification": data})["verification"]
+        return window_review({"verification": data})["verification"]
 
     @property
     def kept(self) -> WindowAnswer:
@@ -650,17 +624,17 @@ class WindowAnswerFile(_Output):
             return self.answer
         return verification.verdict.corrected or self.answer
 
-    def _outcomes(self, origin: _Origin) -> list[_Outcome]:
+    def _outcomes(self, origin: FileOrigin) -> list[RecordedOutcome]:
         """List the projector's answer and then its review."""
 
         model = self.inputs.model
-        filled = _Outcome(
+        filled = RecordedOutcome(
             accepts=_sent_window,
             answer=self.answer,
             attempts=self.attempts,
             context=self._retries("projector"),
-            decoder_sha256=_window_decoder(model, streamed=True, verifier=False),
-            inputs=origin._request(
+            decoder_sha256=window_decoder(model, streamed=True, verifier=False),
+            inputs=origin.request(
                 agent="projector", inputs=self.inputs, step="projection"
             ),
             key=origin.fingerprint,
@@ -675,12 +649,12 @@ class WindowAnswerFile(_Output):
         return [
             filled,
             replace(
-                filled._reviewed(
-                    answer=review._submission() if rejected else review.verdict,
+                filled.reviewed(
+                    answer=review.submission() if rejected else review.verdict,
                     attempts=review.attempts,
                 ),
                 context=self._retries("verifier"),
-                decoder_sha256=_window_decoder(model, streamed=True, verifier=True),
+                decoder_sha256=window_decoder(model, streamed=True, verifier=True),
                 # A correction that can't be read is kept only when no retry is left.
                 final=rejected,
                 key=None,
@@ -699,3 +673,57 @@ class WindowAnswerFile(_Output):
             self.inputs.prompt_version,
             [item for item in self.sent_back if item.agent == agent],
         ]
+
+
+def decoder_sha256(*, stream_version: int | None, verifier: bool) -> str:
+    """Identify the rules that read a projection answer.
+
+    Parameters
+    ----------
+    stream_version
+        The version of the rules for a streamed OpenAI answer, if they apply.
+    verifier
+        Whether the answer is a verifier's verdict.
+
+    Returns
+    -------
+    str
+        The digest, which changes when the rules do.
+    """
+
+    rules = {
+        "finite_limit": str(JSON_DECIMAL_LIMIT),
+        "integer_digits": sys.get_int_max_str_digits(),
+        "projection_decoder_version": PROJECTION_DECODER_VERSION,
+    }
+    if stream_version is not None:
+        rules["openai_stream_version"] = stream_version
+    if verifier:
+        rules["projection_verdict_version"] = PROJECTION_VERDICT_VERSION
+    return fingerprint(rules)
+
+
+def window_decoder(model: str, *, streamed: bool, verifier: bool) -> str:
+    """Identify the rules that read one model's projection answers.
+
+    Parameters
+    ----------
+    model
+        The model, such as ``openai:gpt-5.2``.
+    streamed
+        Whether the answer arrived as a stream.
+    verifier
+        Whether the answer is a verifier's verdict.
+
+    Returns
+    -------
+    str
+        The digest from `decoder_sha256`.
+    """
+
+    version = (
+        OPENAI_STREAM_VERSION
+        if streamed and parse_model(model).provider == "openai"
+        else None
+    )
+    return decoder_sha256(stream_version=version, verifier=verifier)

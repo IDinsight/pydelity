@@ -24,14 +24,11 @@ from pydantic_ai.models import ModelRequestContext
 from pydelity.assembling.schemas import (
     AnswerProblem,
     AnswerVerdict,
-    AnswerVerification,
-    RejectedCorrection,
-    _CorrectionProblem,
+    CorrectionProblem,
 )
 from pydelity.projecting.schemas import (
     WindowAnswer,
-    WindowVerifierVerdict,
-    _decoder_sha256,
+    decoder_sha256,
 )
 from pydelity.utils.fingerprints import canonical_json, json_decimal
 
@@ -41,6 +38,9 @@ if TYPE_CHECKING:
 
 _JSON = TypeAdapter(JsonValue)
 _OMITTED = "Invalid structured response."
+# A huge exponent or deep nesting raises the first two. Uncaught, one bad answer would
+# stop the run instead of using a retry.
+_READ_ERRORS = (ArithmeticError, RecursionError, ValueError)
 _RETRY = (
     "Give the complete JSON object again. Use each field name only once and "
     "only finite numbers that can be written and read without rounding."
@@ -65,10 +65,10 @@ class _Number(str):
 
 
 @dataclass(frozen=True)
-class _RejectedVerdict:
+class RejectedVerdict:
     """Keep the readable findings separate from the discarded correction."""
 
-    problem: _CorrectionProblem
+    problem: CorrectionProblem
     problems: list[AnswerProblem]
 
 
@@ -95,7 +95,7 @@ def _checked(value: JsonValue) -> None:
 
 def _correction(
     raw: object, *, envelope: dict[str, JsonValue]
-) -> dict[str, JsonValue] | _RejectedVerdict:
+) -> dict[str, JsonValue] | RejectedVerdict:
     """Check the verdict before deciding whether it has a usable correction."""
 
     # A number or string in place of a JSON boolean cannot establish a
@@ -110,40 +110,23 @@ def _correction(
         value = _value(raw, location="corrected")
         _checked(value)
     except _UnsafeValue as error:
-        problem = _CorrectionProblem.model_validate(
+        problem = CorrectionProblem.model_validate(
             {"location": error.location, "reason": str(error)}
         )
-    except (ArithmeticError, RecursionError, ValueError):
-        problem = _CorrectionProblem(
+    except _READ_ERRORS:
+        problem = CorrectionProblem(
             location="corrected",
             reason="the correction cannot be saved and read unchanged",
         )
     else:
         return {**envelope, "corrected": value}
 
-    return _RejectedVerdict(problem=problem, problems=verdict.problems)
-
-
-def _correction_matches(
-    review: AnswerVerification[WindowVerifierVerdict] | RejectedCorrection,
-    *,
-    check_retries: int,
-) -> bool:
-    """Require a readable correction or a checked rejection on the final attempt.
-
-    The request record separately proves the historical decoder and verdict.
-    Only the safe description of an unsafe correction can be retained.
-    """
-
-    if isinstance(review, RejectedCorrection):
-        return review.attempts == check_retries + 1
-    corrected = review.verdict.corrected
-    return corrected is None or can_publish(corrected)
+    return RejectedVerdict(problem=problem, problems=verdict.problems)
 
 
 def _decode(
     text: str, *, verifier: bool = False
-) -> dict[str, JsonValue] | _RejectedVerdict:
+) -> dict[str, JsonValue] | RejectedVerdict:
     """Check the complete envelope before considering its correction separately."""
 
     raw = json.loads(
@@ -233,7 +216,7 @@ class ProjectionOutput(AbstractCapability[None]):
         """Allow a failed review only for a verifier with a usable original."""
 
         self._attempt: (
-            tuple[str, dict[str, JsonValue] | _RejectedVerdict, str] | None
+            tuple[str, dict[str, JsonValue] | RejectedVerdict, str] | None
         ) = None
         self._model = model
         self._verifier = verifier
@@ -241,18 +224,18 @@ class ProjectionOutput(AbstractCapability[None]):
     def _rules(self, response: ModelResponse) -> str | None:
         """Require the actual comparison for streamed Responses output."""
 
-        request = self._model._invocation
+        request = self._model.invocation
         if request is None:
             return None
         version = None
-        if request.signature.streamed and self._model._choice.provider == "openai":
-            stream = self._model._stream
+        if request.signature.streamed and self._model.choice.provider == "openai":
+            stream = self._model.stream
             if not isinstance(stream, _CheckedStream):
                 return None
             version = stream._stream_version(response)
             if version is None:
                 return None
-        return _decoder_sha256(stream_version=version, verifier=self._verifier)
+        return decoder_sha256(stream_version=version, verifier=self._verifier)
 
     async def after_model_request(
         self,
@@ -264,6 +247,8 @@ class ProjectionOutput(AbstractCapability[None]):
         """Read the adapter's final parts, including all accumulated text deltas."""
 
         self._attempt = None
+        # Stop on a refusal or a cutoff. The text is replaced below, so the reason would
+        # be lost and a retry would be paid for.
         if response.finish_reason == "content_filter":
             raise ContentFilterError("The model refused the request.")
         if response.finish_reason == "length":
@@ -286,10 +271,10 @@ class ProjectionOutput(AbstractCapability[None]):
             )
             try:
                 checked = _decode(text, verifier=self._verifier)
-            except (ArithmeticError, RecursionError, ValueError):
+            except _READ_ERRORS:
                 pass
             else:
-                if isinstance(checked, _RejectedVerdict):
+                if isinstance(checked, RejectedVerdict):
                     self._attempt = (_OMITTED, checked, rules)
                 else:
                     self._attempt = (text, checked, rules)
@@ -318,13 +303,13 @@ class ProjectionOutput(AbstractCapability[None]):
         ):
             raise ModelRetry(_RETRY)
         _, checked, rules = attempt
-        if isinstance(checked, _RejectedVerdict):
-            self._model._decoded(
+        if isinstance(checked, RejectedVerdict):
+            self._model.decoded(
                 ctx=ctx, decoder_sha256=rules, outcome=checked, rejected=True
             )
             return checked
         validated = await handler(checked)
-        self._model._decoded(ctx=ctx, decoder_sha256=rules, outcome=validated)
+        self._model.decoded(ctx=ctx, decoder_sha256=rules, outcome=validated)
         return validated
 
 
@@ -344,6 +329,6 @@ def can_publish(answer: WindowAnswer) -> bool:
 
     try:
         _checked({"value": answer.value})
-    except (ArithmeticError, RecursionError, ValueError):
+    except _READ_ERRORS:
         return False
     return True

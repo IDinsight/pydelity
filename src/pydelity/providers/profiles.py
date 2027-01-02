@@ -144,97 +144,6 @@ type PdfTransport = Literal["upload", "request"]
 type ProviderName = Literal["anthropic", "google", "openai"]
 
 
-@dataclass(frozen=True)
-class _AnswerFormat:
-    """The instructions, output type and retry allowance chosen for one agent."""
-
-    check_retries: int
-    instructions: str = field(repr=False)
-    output_type: type[BaseModel]
-    strict: bool | None
-
-    def _parameters(self, mode: OutputMode) -> ModelRequestParameters:
-        """Build the input to the adapter for one structured Pydantic answer."""
-
-        schema = self.output_type.model_json_schema(
-            schema_generator=GenerateToolJsonSchema
-        )
-        # PydanticAI sends the top-level description beside the schema.
-        description = schema.pop("description", None)
-        output = OutputObjectDefinition(
-            description=description,
-            json_schema=schema,
-            name=schema.get("title") or self.output_type.__name__,
-            strict=self.strict if mode == "native" else None,
-        )
-        return ModelRequestParameters(
-            allow_text_output=True,
-            instruction_parts=[InstructionPart(content=self.instructions)],
-            output_mode=mode,
-            output_object=output,
-        )
-
-
-class _RequestModel(Model[None]):
-    """Apply PydanticAI's schema and instruction transforms without an SDK client."""
-
-    def __init__(self, choice: ModelChoice) -> None:
-        """Resolve only the selected provider's local profile."""
-
-        self._choice = choice
-        profile: ModelProfile = infer_model_profile(choice.setting)
-        if choice.provider == "openai" and profile.get(
-            "openai_responses_supports_json_schema_output"
-        ):
-            profile = profile.copy()
-            profile["supports_json_schema_output"] = True
-        super().__init__(profile=profile)
-
-    def _prepare(
-        self, answer: _AnswerFormat, *, settings: ModelSettings
-    ) -> tuple[ModelSettings | None, ModelRequestParameters]:
-        """Resolve the effective schema, prompt and output limit for this model."""
-
-        mode = self._choice._output_mode(
-            supports_schema=self.profile.get("supports_json_schema_output", False)
-        )
-        # The Claude API adapter caps the requested limit at the profile maximum.
-        limit = self.profile.get("anthropic_max_output_tokens")
-        if isinstance(limit, int) and settings.get("max_tokens", 0) > limit:
-            settings = {**settings, "max_tokens": limit}
-        return self.prepare_request(
-            model_request_parameters=answer._parameters(mode), model_settings=settings
-        )
-
-    @property
-    def _system_entries_follow_user_turn(self) -> bool:
-        """Place notes about quoted system text where the provider renders them."""
-
-        return self._choice.provider == "anthropic"
-
-    @property
-    def model_name(self) -> str:
-        """The requested model ID."""
-
-        return self._choice.model_id
-
-    async def request(
-        self,
-        messages: list[ModelMessage],
-        model_settings: ModelSettings | None,
-        model_request_parameters: ModelRequestParameters,
-    ) -> ModelResponse:
-        """Prevent a planning model from sending a request."""
-
-        raise RuntimeError("An offline model cannot send requests.")
-
-    @property
-    def system(self) -> str:
-        """The provider that will prepare this request."""
-
-        return self._choice.provider
-
-
 def _anthropic_effort_settings(effort: Effort) -> ModelSettings:
     """Return the Anthropic request settings for an effort level.
 
@@ -306,51 +215,34 @@ def _openai_effort_settings(effort: Effort) -> ModelSettings:
 
 
 @dataclass(frozen=True)
-class ModelChoice:
-    """A model setting split into its provider and model ID.
+class AnswerFormat:
+    """The instructions, output type and retry allowance chosen for one agent."""
 
-    Attributes
-    ----------
-    model_id
-        The provider's model ID, sent as given.
-    provider
-        The provider the model belongs to.
-    """
+    check_retries: int
+    instructions: str = field(repr=False)
+    output_type: type[BaseModel]
+    strict: bool | None
 
-    model_id: str
-    provider: ProviderName
+    def _parameters(self, mode: OutputMode) -> ModelRequestParameters:
+        """Build the input to the adapter for one structured Pydantic answer."""
 
-    def _output_mode(self, *, supports_schema: bool) -> OutputMode:
-        """Use native output only when the provider and model both allow it."""
-
-        return self.profile.output_mode if supports_schema else "prompted"
-
-    def _settings(
-        self, *, effort: Effort, max_output_tokens: int, step: str
-    ) -> ModelSettings:
-        """Build the same generation and cache settings for planning and sending."""
-
-        settings = self.profile.effort_settings(effort)
-        settings["max_tokens"] = max_output_tokens
-        if self.provider == "anthropic" and step != "survey":
-            cached: AnthropicModelSettings = {
-                **settings,
-                "anthropic_cache_instructions": True,
-            }
-            return cached
-        return settings
-
-    @property
-    def profile(self) -> ProviderProfile:
-        """The profile of the model's provider."""
-
-        return PROFILES[self.provider]
-
-    @property
-    def setting(self) -> str:
-        """The model setting, as ``<provider>:<model-id>``."""
-
-        return f"{self.provider}:{self.model_id}"
+        schema = self.output_type.model_json_schema(
+            schema_generator=GenerateToolJsonSchema
+        )
+        # PydanticAI sends the top-level description beside the schema.
+        description = schema.pop("description", None)
+        output = OutputObjectDefinition(
+            description=description,
+            json_schema=schema,
+            name=schema.get("title") or self.output_type.__name__,
+            strict=self.strict if mode == "native" else None,
+        )
+        return ModelRequestParameters(
+            allow_text_output=True,
+            instruction_parts=[InstructionPart(content=self.instructions)],
+            output_mode=mode,
+            output_object=output,
+        )
 
 
 @dataclass(frozen=True)
@@ -449,6 +341,114 @@ class ProviderProfile:
         """Estimated input tokens for one PDF page: its text plus its image."""
 
         return self.pdf_image_tokens_per_page + self.pdf_text_tokens_per_page
+
+
+@dataclass(frozen=True)
+class ModelChoice:
+    """A model setting split into its provider and model ID.
+
+    Attributes
+    ----------
+    model_id
+        The provider's model ID, sent as given.
+    provider
+        The provider the model belongs to.
+    """
+
+    model_id: str
+    provider: ProviderName
+
+    def output_mode(self, *, supports_schema: bool) -> OutputMode:
+        """Use native output only when the provider and model both allow it."""
+
+        return self.profile.output_mode if supports_schema else "prompted"
+
+    @property
+    def profile(self) -> ProviderProfile:
+        """The profile of the model's provider."""
+
+        return PROFILES[self.provider]
+
+    @property
+    def setting(self) -> str:
+        """The model setting, as ``<provider>:<model-id>``."""
+
+        return f"{self.provider}:{self.model_id}"
+
+    def settings(
+        self, *, effort: Effort, max_output_tokens: int, step: str
+    ) -> ModelSettings:
+        """Build the same generation and cache settings for planning and sending."""
+
+        settings = self.profile.effort_settings(effort)
+        settings["max_tokens"] = max_output_tokens
+        if self.provider == "anthropic" and step != "survey":
+            cached: AnthropicModelSettings = {
+                **settings,
+                "anthropic_cache_instructions": True,
+            }
+            return cached
+        return settings
+
+
+class OfflineModel(Model[None]):
+    """Apply PydanticAI's schema and instruction transforms without an SDK client."""
+
+    def __init__(self, choice: ModelChoice) -> None:
+        """Resolve only the selected provider's local profile."""
+
+        self._choice = choice
+        profile: ModelProfile = infer_model_profile(choice.setting)
+        if choice.provider == "openai" and profile.get(
+            "openai_responses_supports_json_schema_output"
+        ):
+            profile = profile.copy()
+            profile["supports_json_schema_output"] = True
+        super().__init__(profile=profile)
+
+    @property
+    def _system_entries_follow_user_turn(self) -> bool:
+        """Place notes about quoted system text where the provider renders them."""
+
+        return self._choice.provider == "anthropic"
+
+    @property
+    def model_name(self) -> str:
+        """The requested model ID."""
+
+        return self._choice.model_id
+
+    def prepare(
+        self, answer: AnswerFormat, *, settings: ModelSettings
+    ) -> tuple[ModelSettings | None, ModelRequestParameters]:
+        """Resolve the effective schema, prompt and output limit for this model."""
+
+        mode = self._choice.output_mode(
+            supports_schema=self.profile.get("supports_json_schema_output", False)
+        )
+        # The Claude API adapter caps the requested limit at the profile maximum.
+        limit = self.profile.get("anthropic_max_output_tokens")
+        if isinstance(limit, int) and settings.get("max_tokens", 0) > limit:
+            settings = {**settings, "max_tokens": limit}
+        return self.prepare_request(
+            model_request_parameters=answer._parameters(mode), model_settings=settings
+        )
+
+    async def request(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+    ) -> ModelResponse:
+        """Prevent a planning model from sending a request."""
+
+        raise RuntimeError("An offline model cannot send requests.")
+
+    @property
+    def system(self) -> str:
+        """The provider that will prepare this request."""
+
+        return self._choice.provider
 
 
 PROFILES: dict[ProviderName, ProviderProfile] = {

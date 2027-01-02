@@ -34,7 +34,7 @@ from pydantic import BaseModel, ConfigDict
 
 # Package Library
 from pydelity.extracting.schemas import (
-    _MARKED_FIELD_TYPES,
+    MARKED_FIELD_TYPES,
     FieldContent,
     Item,
     PageFile,
@@ -43,7 +43,12 @@ from pydelity.extracting.schemas import (
 from pydelity.providers.profiles import Effort
 from pydelity.review import BreakCheckName, BreakHintName, CheckFailure, ReviewIssue
 from pydelity.surveying.schemas import ItemKind, StartMarker
-from pydelity.utils.fingerprints import _Evidence, _Origin, _Outcome, _RequestInputs
+from pydelity.utils.fingerprints import (
+    FileOrigin,
+    RecordedOutcome,
+    RequestEvidence,
+    RequestInputs,
+)
 
 # How a continuing piece joins the later page's content to the earlier page's.
 # ``continue_text`` joins a text item to a text item, or a code item to a code item.
@@ -122,33 +127,6 @@ def _repeat_content(item: Item) -> tuple[object, ...]:
     return (text,) if text else ()
 
 
-def _repeat_content_problem(item: Item, *, earlier: PageFile) -> tuple[str, str] | None:
-    """Give the checked part and reason for an unsupported whole-item repeat.
-
-    Require a single earlier counterpart. A matching label in one field
-    and a matching value in another cannot establish a repeated answer.
-    """
-
-    # Ordinary text has its own matching rule. A standalone symbol needs
-    # a literal comparison because that rule discards symbols.
-    if item.kind in {ItemKind.TEXT, ItemKind.CODE} and any(
-        char.isalnum() for char in item.text or ""
-    ):
-        return None
-    problem = _repeat_state_problem(earlier=earlier, item=item)
-    if problem is not None:
-        return "checked", problem
-    content = _repeat_content(item)
-    if not content:
-        return "content", f"this {item.kind} has no printed content to compare"
-    if any(
-        candidate.kind == item.kind and _repeat_content(candidate) == content
-        for candidate in earlier.items
-    ):
-        return None
-    return "content", f"no {item.kind} on the earlier page matches its content"
-
-
 def _repeat_state_problem(item: Item, *, earlier: PageFile) -> str | None:
     """Compare a claimed repeat with recorded marks of the same type and prompt.
 
@@ -157,7 +135,7 @@ def _repeat_state_problem(item: Item, *, earlier: PageFile) -> str | None:
     """
 
     field = item.field
-    if field is None or field.field_type not in _MARKED_FIELD_TYPES:
+    if field is None or field.field_type not in MARKED_FIELD_TYPES:
         return None
     if field.checked is None:
         return "it has no recorded checked state to compare"
@@ -188,30 +166,10 @@ def _repeat_text(text: str | None) -> str:
     return " ".join(unicodedata.normalize("NFC", text or "").split())
 
 
-def _repeats_after_start(
-    *, later: PageFile, verdict: "BreakVerdict"
-) -> set[tuple[str, str]]:
-    """Pair each continuation start with repeats that follow it in reading order.
-
-    A page can have several continuations. A repeat belongs to the piece
-    that names it. Missing IDs and items that are themselves starts have
-    separate checks.
-    """
-
-    positions = {item.id: index for index, item in enumerate(later.items)}
-    return {
-        (piece.later_item, item)
-        for piece in verdict.pieces
-        if piece.later_item in positions
-        for item in piece.repeated_items
-        if item in positions and positions[item] > positions[piece.later_item]
-    }
-
-
-def _sent_pages(evidence: _Evidence, _request: _RequestInputs) -> bool:
+def _sent_pages(evidence: RequestEvidence, _request: RequestInputs) -> bool:
     """Require the two pages at the break."""
 
-    return not evidence.streamed and evidence._sections == ["visible", "visible"]
+    return not evidence.streamed and evidence.sections == ["visible", "visible"]
 
 
 class _Output(BaseModel):
@@ -559,7 +517,7 @@ class BreakFile(_Output):
     """The verifier's second judgment of the break; ``None`` when no verifier judged
     it."""
 
-    def _outcomes(self, origin: _Origin) -> list[_Outcome]:
+    def _outcomes(self, origin: FileOrigin) -> list[RecordedOutcome]:
         """List both judgments. The second one doesn't see the first."""
 
         first, last = self.earlier_page_index, self.later_page_index
@@ -575,13 +533,13 @@ class BreakFile(_Output):
             return []
         # A page rewrite changes the published links. Each judgment still
         # has its own prepared prompt, ordered views and retry decision.
-        judged = _Outcome(
+        judged = RecordedOutcome(
             accepts=_sent_pages,
             answer=self.verdict,
             attempts=self.checks[0].attempts,
             context=self.inputs.prompt_version,
             first=first,
-            inputs=origin._request(
+            inputs=origin.request(
                 agent="judge", inputs=self.inputs, page_index=first, step="page_breaks"
             ),
             last=last,
@@ -598,3 +556,75 @@ class BreakFile(_Output):
                 inputs=replace(judged.inputs, agent="verifier"),
             ),
         ]
+
+
+def repeat_content_problem(item: Item, *, earlier: PageFile) -> tuple[str, str] | None:
+    """Give the checked part and reason for an unsupported whole-item repeat.
+
+    Require a single earlier counterpart. A matching label in one field
+    and a matching value in another cannot establish a repeated answer.
+
+    Parameters
+    ----------
+    item
+        The item on the later page.
+    earlier
+        The earlier page.
+
+    Returns
+    -------
+    tuple[str, str] | None
+        The part that does not match, with the reason, or ``None`` if the repeat is
+        supported.
+    """
+
+    # Ordinary text has its own matching rule. A standalone symbol needs
+    # a literal comparison because that rule discards symbols.
+    if item.kind in {ItemKind.TEXT, ItemKind.CODE} and any(
+        char.isalnum() for char in item.text or ""
+    ):
+        return None
+    problem = _repeat_state_problem(earlier=earlier, item=item)
+    if problem is not None:
+        return "checked", problem
+    content = _repeat_content(item)
+    if not content:
+        return "content", f"this {item.kind} has no printed content to compare"
+    if any(
+        candidate.kind == item.kind and _repeat_content(candidate) == content
+        for candidate in earlier.items
+    ):
+        return None
+    return "content", f"no {item.kind} on the earlier page matches its content"
+
+
+def repeats_after_start(
+    *, later: PageFile, verdict: "BreakVerdict"
+) -> set[tuple[str, str]]:
+    """Pair each continuation start with repeats that follow it in reading order.
+
+    A page can have several continuations. A repeat belongs to the piece
+    that names it. Missing IDs and items that are themselves starts have
+    separate checks.
+
+    Parameters
+    ----------
+    later
+        The later page.
+    verdict
+        The verdict on the break.
+
+    Returns
+    -------
+    set[tuple[str, str]]
+        Each pair of a starting item's ID and a repeated item's ID.
+    """
+
+    positions = {item.id: index for index, item in enumerate(later.items)}
+    return {
+        (piece.later_item, item)
+        for piece in verdict.pieces
+        if piece.later_item in positions
+        for item in piece.repeated_items
+        if item in positions and positions[item] > positions[piece.later_item]
+    }

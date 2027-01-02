@@ -39,7 +39,7 @@ from loguru import logger
 from pydelity.errors import PydelityWarning, WarningCode
 
 # The list that keeps the warnings issued in this context, inside `collect_warnings`.
-_COLLECTED: ContextVar["list[IssuedWarning] | None"] = ContextVar(
+COLLECTED_WARNINGS: ContextVar["list[IssuedWarning] | None"] = ContextVar(
     "pydelity_warnings", default=None
 )
 
@@ -57,71 +57,6 @@ _SKIPPED_PREFIXES = (
         if module.__file__ is not None
     ),
 )
-
-
-async def _run_all(jobs: Sequence[Coroutine[object, object, None]]) -> None:
-    """Require every concurrent job to finish before using its results.
-
-    Parameters
-    ----------
-    jobs
-        The jobs of one step. Each applies the step's concurrency limit.
-
-    Raises
-    ------
-    asyncio.CancelledError
-        If the caller or an individual job was canceled.
-    Exception
-        The first error raised by a job, with its original cause.
-    """
-
-    # A task group treats a canceled child as a normal exit. Gather reports
-    # the first interruption even if a queued job then finds spending stopped.
-    tasks = [asyncio.create_task(job) for job in jobs]
-    try:
-        await asyncio.gather(*tasks)
-    except BaseException:
-        for task in tasks:
-            # Canceling gather already canceled its children. A second
-            # cancellation could interrupt a child's cleanup.
-            if not task.cancelling():
-                task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-        raise
-
-
-async def _run_each[ItemT, ResultT](
-    work: Callable[[ItemT], Awaitable[ResultT]], *, items: Sequence[ItemT], limit: int
-) -> list[ResultT]:
-    """Do the same work for every item, for at most ``limit`` of them at once.
-
-    Parameters
-    ----------
-    work
-        The work for one item.
-    items
-        The items, started in order.
-    limit
-        How many items are worked on at the same time.
-
-    Returns
-    -------
-    list[ResultT]
-        Each item's result, in the order of the items. An error is raised as
-        `_run_all` raises it.
-    """
-
-    running = asyncio.Semaphore(limit)
-    results: dict[int, ResultT] = {}
-
-    async def run(index: int, item: ItemT) -> None:
-        """Work on one item once fewer than the limit are running."""
-
-        async with running:
-            results[index] = await work(item)
-
-    await _run_all([run(index, item) for index, item in enumerate(items)])
-    return [results[index] for index in range(len(items))]
 
 
 def _settle[ResultT](
@@ -148,33 +83,6 @@ def _settle[ResultT](
         future.set_exception(error)
     else:
         future.set_result(cast("ResultT", result))
-
-
-async def _wait_for_worker[ResultT](operation: Awaitable[ResultT]) -> ResultT:
-    """Let the worker finish before returning or propagating cancellation.
-
-    Parameters
-    ----------
-    operation
-        A worker operation that can outlive a canceled wait.
-
-    Returns
-    -------
-    ResultT
-        The worker's result if the caller was not canceled.
-    """
-
-    task = asyncio.ensure_future(operation)
-    canceled = None
-    while not task.done():
-        try:
-            await asyncio.shield(task)
-        except asyncio.CancelledError as error:
-            canceled = error
-    result = task.result()
-    if canceled is not None:
-        raise canceled
-    return result
 
 
 @dataclass(frozen=True)
@@ -214,11 +122,76 @@ def collect_warnings() -> Generator[list[IssuedWarning]]:
     """
 
     collected: list[IssuedWarning] = []
-    token = _COLLECTED.set(collected)
+    token = COLLECTED_WARNINGS.set(collected)
     try:
         yield collected
     finally:
-        _COLLECTED.reset(token)
+        COLLECTED_WARNINGS.reset(token)
+
+
+async def run_all(jobs: Sequence[Coroutine[object, object, None]]) -> None:
+    """Require every concurrent job to finish before using its results.
+
+    Parameters
+    ----------
+    jobs
+        The jobs of one step. Each applies the step's concurrency limit.
+
+    Raises
+    ------
+    asyncio.CancelledError
+        If the caller or an individual job was canceled.
+    Exception
+        The first error raised by a job, with its original cause.
+    """
+
+    # A task group treats a canceled child as a normal exit. Gather reports
+    # the first interruption even if a queued job then finds spending stopped.
+    tasks = [asyncio.create_task(job) for job in jobs]
+    try:
+        await asyncio.gather(*tasks)
+    except BaseException:
+        for task in tasks:
+            # Canceling gather already canceled its children. A second
+            # cancellation could interrupt a child's cleanup.
+            if not task.cancelling():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
+
+
+async def run_each[ItemT, ResultT](
+    work: Callable[[ItemT], Awaitable[ResultT]], *, items: Sequence[ItemT], limit: int
+) -> list[ResultT]:
+    """Do the same work for every item, for at most ``limit`` of them at once.
+
+    Parameters
+    ----------
+    work
+        The work for one item.
+    items
+        The items, started in order.
+    limit
+        How many items are worked on at the same time.
+
+    Returns
+    -------
+    list[ResultT]
+        Each item's result, in the order of the items. An error is raised as
+        `run_all` raises it.
+    """
+
+    running = asyncio.Semaphore(limit)
+    results: dict[int, ResultT] = {}
+
+    async def run(index: int, item: ItemT) -> None:
+        """Work on one item once fewer than the limit are running."""
+
+        async with running:
+            results[index] = await work(item)
+
+    await run_all([run(index, item) for index, item in enumerate(items)])
+    return [results[index] for index in range(len(items))]
 
 
 async def run_in_daemon_thread[ResultT](function: Callable[[], ResultT]) -> ResultT:
@@ -342,6 +315,33 @@ def running_step(name: str) -> Generator[None]:
         _CURRENT_STEP.reset(token)
 
 
+async def wait_for_worker[ResultT](operation: Awaitable[ResultT]) -> ResultT:
+    """Let the worker finish before returning or propagating cancellation.
+
+    Parameters
+    ----------
+    operation
+        A worker operation that can outlive a canceled wait.
+
+    Returns
+    -------
+    ResultT
+        The worker's result if the caller was not canceled.
+    """
+
+    task = asyncio.ensure_future(operation)
+    canceled = None
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError as error:
+            canceled = error
+    result = task.result()
+    if canceled is not None:
+        raise canceled
+    return result
+
+
 def warn(
     message: str,
     *,
@@ -376,7 +376,7 @@ def warn(
         step=_CURRENT_STEP.get(),
     )
     logger.warning(message)
-    collected = _COLLECTED.get()
+    collected = COLLECTED_WARNINGS.get()
     if collected is not None:
         collected.append(issued)
     warnings.warn(

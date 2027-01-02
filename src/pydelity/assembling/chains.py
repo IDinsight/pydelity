@@ -67,7 +67,7 @@ from pydelity.assembling.schemas import (
     UnresolvedFigure,
 )
 from pydelity.errors import AssemblyError
-from pydelity.extracting.readings import _place_cells
+from pydelity.extracting.readings import place_cells
 from pydelity.extracting.schemas import (
     Container,
     ContainerStatus,
@@ -79,7 +79,7 @@ from pydelity.extracting.schemas import (
     TableCell,
 )
 from pydelity.extracting.text_layer import comparison_form
-from pydelity.extracting.validators import _figure_cell_problem
+from pydelity.extracting.validators import figure_cell_problem
 from pydelity.review import ReviewIssue
 from pydelity.styles import StyledText, StyleRun
 from pydelity.surveying.schemas import Bookmark, ItemKind, ItemRole, Profile
@@ -90,17 +90,17 @@ from pydelity.verifying.schemas import (
     ContinuingCell,
     ContinuingPiece,
     TextJoin,
-    _repeats_after_start,
+    repeats_after_start,
 )
 from pydelity.verifying.validators import (
-    _JOIN_END_KINDS,
-    _JOIN_START_KINDS,
-    _box_links,
-    _BoxLink,
-    _earlier_cell_problem,
-    _entry_end_message,
-    _marker_place_problem,
-    _repeat_matches,
+    JOIN_END_KINDS,
+    JOIN_START_KINDS,
+    BoxLink,
+    box_links,
+    earlier_cell_problem,
+    entry_end_message,
+    marker_place_problem,
+    repeat_matches,
 )
 
 # The most atoms the atom check's error lists in each group (missing, not on any
@@ -118,7 +118,7 @@ _ROW_FORM = re.compile(r"(?P<item>[^/]+)/r(?P<row>\d+)(?:/c(?P<cell>\d+))?")
 _SEPARATORS = {"newline": "\n", "no_space": "", "space": " "}
 
 
-class _Ancestry:
+class Ancestry:
     """Resolve links by page and local ID, including after document reload."""
 
     def __init__(self, containers: Sequence[DocumentContainer]) -> None:
@@ -138,6 +138,8 @@ class _Ancestry:
             path = self.walk(piece)
             if not path.boxes:
                 return None
+            # These boxes form a loop. A parent here would put each one inside the
+            # other.
             if isinstance(piece, ContainerPiece) and (
                 path.boxes[-1][1].parent == piece.container
             ):
@@ -145,14 +147,14 @@ class _Ancestry:
             parents.add(path.boxes[0][0])
         return next(iter(parents)) if len(parents) == 1 else None
 
-    def walk(self, piece: ContainerPiece | UnitPiece) -> "_BoxPath":
+    def walk(self, piece: ContainerPiece | UnitPiece) -> "BoxPath":
         """Stop before a missing, ambiguous or repeated box on this page."""
 
         seen: set[str] = set()
         if isinstance(piece, ContainerPiece):
             own = self._pieces.get((piece.page_index, piece.container))
             if own is None:
-                return _BoxPath(boxes=(), piece=piece, status="broken")
+                return BoxPath(boxes=(), piece=piece, status="broken")
             seen.add(own[0])
             target = piece.parent
         else:
@@ -173,10 +175,10 @@ class _Ancestry:
             status = "broken"
         elif boxes:
             status = "linked"
-        return _BoxPath(boxes=tuple(boxes), piece=piece, status=status)
+        return BoxPath(boxes=tuple(boxes), piece=piece, status=status)
 
 
-class _BoxPath(NamedTuple):
+class BoxPath(NamedTuple):
     """One local walk, with each proven box paired with its document ID."""
 
     piece: ContainerPiece | UnitPiece
@@ -261,77 +263,6 @@ class _Extent(NamedTuple):
     end: int
 
 
-class _Groups:
-    """Groups of IDs that links join, kept as a union-find structure."""
-
-    def __init__(self) -> None:
-        """Start with no IDs."""
-
-        self._parent: dict[str, str] = {}
-
-    def _root(self, key: str) -> str:
-        """Find the ID that stands for a key's group, adding the key if it is new.
-
-        Parameters
-        ----------
-        key
-            The ID.
-
-        Returns
-        -------
-        str
-            The group's root ID.
-        """
-
-        self._parent.setdefault(key, key)
-        root = key
-        while self._parent[root] != root:
-            root = self._parent[root]
-        # Point every ID on the way straight at the root, so later look-ups are short.
-        while self._parent[key] != root:
-            self._parent[key], key = root, self._parent[key]
-        return root
-
-    def add(self, key: str) -> None:
-        """Add an ID as a group of its own, unless it is in a group already.
-
-        Parameters
-        ----------
-        key
-            The ID.
-        """
-
-        self._root(key)
-
-    def groups(self) -> list[list[str]]:
-        """List the groups.
-
-        Returns
-        -------
-        list[list[str]]
-            Each group's IDs in the order they were first added, the groups in the
-            order of their first ID.
-        """
-
-        found: dict[str, list[str]] = {}
-        for key in list(self._parent):
-            found.setdefault(self._root(key), []).append(key)
-        return list(found.values())
-
-    def join(self, first: str, second: str) -> None:
-        """Put two IDs, and the groups they are in, into one group.
-
-        Parameters
-        ----------
-        first
-            One ID.
-        second
-            The other ID.
-        """
-
-        self._parent[self._root(second)] = self._root(first)
-
-
 class _Join(NamedTuple):
     """A verdict's text operation and whether it requires one output cell."""
 
@@ -361,10 +292,10 @@ def _aligned_cells(
     """
 
     last, merged = rows
-    widths, problems, above = _place_cells(
+    widths, problems, above = place_cells(
         boundaries=(last,), joined=False, rows=_rows(earlier)
     )
-    other_widths, other_problems, below = _place_cells(
+    other_widths, other_problems, below = place_cells(
         boundaries=(merged,), joined=False, rows=_rows(later)
     )
     if problems or other_problems or len(set(widths + other_widths)) != 1:
@@ -480,7 +411,7 @@ def _answer_table(table: TableAnswer, *, context: "ChainContext") -> UnitTable:
 
 
 def _answer_unit(
-    unit: ChainUnit, *, containers: _Ancestry, context: "ChainContext"
+    unit: ChainUnit, *, containers: Ancestry, context: "ChainContext"
 ) -> Unit:
     """Build a unit from one unit of a chain's answer that passed every check.
 
@@ -572,7 +503,7 @@ def _applicable_boxes(
         assembly skips. An entry whose pair applies from another entry has none.
     """
 
-    links = _box_links(verdict, earlier=pages.earlier, later=pages.later)
+    links = box_links(verdict, earlier=pages.earlier, later=pages.later)
     applied = {link.ids: link for link in links if link.applies}
     boxes, containers = [], []
     for (earlier, later), link in applied.items():
@@ -699,7 +630,7 @@ def _atoms_text(label: str, atoms: Iterable["Reference"]) -> str | None:
     return f"{label} {named}" + (f" and {rest} more" if rest > 0 else "")
 
 
-def _box_problem(link: _BoxLink, *, pages: _BreakPages) -> ReviewIssue:
+def _box_problem(link: BoxLink, *, pages: _BreakPages) -> ReviewIssue:
     """Say why assembly skips a link between two boxes.
 
     Parameters
@@ -910,7 +841,7 @@ def _caption_links(
 def _cell_figures(cell: CellAnswer, *, context: "ChainContext") -> list[str]:
     """Keep each offered or placed picture once, in page reading order."""
 
-    figures = set(cell.figures).union(_placed_in(cell.sources, context=context))
+    figures = set(cell.figures).union(placed_in(cell.sources, context=context))
     return [f"u-{key}" for key in sorted(figures, key=context.figure_order.__getitem__)]
 
 
@@ -938,7 +869,7 @@ def _continuing_cells(
     for index, cell in enumerate(cells):
         row, place, below = cell.earlier_row, cell.earlier_cell, cell.later_cell
         item = earlier.id
-        problem = _earlier_cell_problem(cell=cell, item=item, rows=earlier_rows)
+        problem = earlier_cell_problem(cell=cell, item=item, rows=earlier_rows)
         if problem is None and below is not None and not 0 <= below < len(later_row):
             item, row, place = later.id, count, below
             problem = (
@@ -977,25 +908,6 @@ def _continuing_cells(
         if conflict:
             return None, issues
     return applied, issues
-
-
-def _count(number: int, noun: str) -> str:
-    """Write a count with its noun, adding ``s`` for any number but 1.
-
-    Parameters
-    ----------
-    number
-        The count.
-    noun
-        The noun for one.
-
-    Returns
-    -------
-    str
-        Such as ``1 row`` or ``3 rows``.
-    """
-
-    return f"{number} {noun}" + ("" if number == 1 else "s")
 
 
 def _entries(item: Item, *, page_index: int, unit_id: str) -> list[UnitEntry] | None:
@@ -1204,7 +1116,7 @@ def _header_problem(
         elif not size:
             problem = f"{item.id} has no table rows"
         elif count > size:
-            problem = f"{item.id} has only {_count(noun='row', number=size)}"
+            problem = f"{item.id} has only {counted(noun='row', number=size)}"
         elif item is later and piece.join == "merge_split_row" and count == size:
             problem = f"{item.id} has no row left to merge"
         else:
@@ -1289,14 +1201,14 @@ def _item_holders(units: Sequence[Unit]) -> dict[str, list[Unit]]:
 
 def _item_paths(
     *, containers: Sequence[DocumentContainer], pages: Sequence[PageFile]
-) -> dict[str, _BoxPath]:
+) -> dict[str, BoxPath]:
     """Follow each content item's local links before deciding which tables it joins.
 
     A break outside a chain can merge two nested boxes on one of its pages.
     A walk with only the page IDs would continue past that repeated box.
     """
 
-    index = _Ancestry(containers)
+    index = Ancestry(containers)
     return {
         item.id: index.walk(_item_piece(item=item, page_index=page.page_index))
         for page in pages
@@ -1347,7 +1259,7 @@ def _item_targets(
 def _item_unit(
     item: Item,
     *,
-    containers: _Ancestry,
+    containers: Ancestry,
     page_index: int,
     placed: Mapping[str, tuple[str, int, int]],
 ) -> Unit:
@@ -1397,7 +1309,7 @@ def _item_unit(
 def _items_inside(
     *,
     containers: Sequence[DocumentContainer],
-    paths: Mapping[str, _BoxPath],
+    paths: Mapping[str, BoxPath],
 ) -> dict[str, list[str]]:
     """Let each local box name the proven members of its whole continuation."""
 
@@ -1535,9 +1447,9 @@ def _join_problem(
     """
 
     join = piece.join
-    if end.kind not in _JOIN_END_KINDS[join]:
+    if end.kind not in JOIN_END_KINDS[join]:
         return end.id, f"it cannot end in {end.id}, a {end.kind} item"
-    if start.kind not in _JOIN_START_KINDS[join]:
+    if start.kind not in JOIN_START_KINDS[join]:
         return start.id, f"it cannot start in {start.id}, a {start.kind} item"
     if join == "continue_text" and end.kind != start.kind:
         return start.id, f"it cannot join {end.kind} to {start.kind}"
@@ -1552,7 +1464,7 @@ def _join_problem(
             # Only new_entry takes the boundary entries implicitly.
             if join == "new_entry" and entry is None and item.entries:
                 continue
-            problem = _entry_end_message(entry=entry, field=field, item=item, last=last)
+            problem = entry_end_message(entry=entry, field=field, item=item, last=last)
             if problem is not None:
                 return item.id, problem.message
     return None
@@ -1691,55 +1603,6 @@ def _left_out_atoms(record: LeftOut, *, items: Mapping[str, Item]) -> list["Refe
     ]
 
 
-def _linked_repeats(
-    *,
-    left_out: Sequence[LeftOut],
-    links: Sequence["BreakLinks"],
-    pages: Sequence[PageFile],
-    units: Sequence[Unit],
-) -> dict[str, str]:
-    """Find whole-item repeats still needed by a caption or a table cell.
-
-    Parameters
-    ----------
-    left_out
-        Omissions from the chains that passed their checks.
-    links
-        Applied breaks, including captions on either side of a page.
-    pages
-        All page files in reading order.
-    units
-        Units built from accepted chain answers.
-
-    Returns
-    -------
-    dict[str, str]
-        Each needed item and a source that requires it.
-    """
-
-    repeats = {record.item for record in left_out if record.reason == "repeated_item"}
-    if not repeats:
-        return {}
-
-    # A different chain can assign a previously unplaced picture.
-    shown = _figure_tables(units)
-    needed = {item: shown[f"u-{item}"] for item in repeats if f"u-{item}" in shown}
-    targets = _item_targets(links=links, pages=pages)
-
-    # A kept caption can in turn restore an illustrated table. A group
-    # omitted in full has no incoming link and stays omitted.
-    pending = [
-        source for source in targets if source not in repeats or source in needed
-    ]
-    while pending:
-        source = pending.pop()
-        for target in targets.get(source, ()):
-            if target in repeats and target not in needed:
-                needed[target] = source
-                pending.append(target)
-    return needed
-
-
 def _marker_problem(
     marker: ContinuationMarker, *, item: Item | None, pages: _BreakPages
 ) -> str | None:
@@ -1760,7 +1623,7 @@ def _marker_problem(
         The reason, or ``None`` when the marker can be placed.
     """
 
-    if _marker_place_problem(marker, item) is None:
+    if marker_place_problem(marker, item) is None:
         return None
     if item is None:
         return f"which is not an item on page {pages.later.page_index + 1}"
@@ -2090,34 +1953,9 @@ def _placed_cells(page: PageFile) -> dict[str, tuple[str, int, int]]:
     placed = {}
     for item in page.items:
         cell = None if item.figure is None else item.figure.cell
-        if cell is not None and _figure_cell_problem(item, items=items) is None:
+        if cell is not None and figure_cell_problem(item, items=items) is None:
             placed[item.id] = (cell.table, cell.row, cell.cell)
     return placed
-
-
-def _placed_in(sources: Sequence[str], *, context: "ChainContext") -> list[str]:
-    """List the figures placed in the page cells a slot of a chain's answer holds.
-
-    Parameters
-    ----------
-    sources
-        The slot's references.
-    context
-        The chain's context.
-
-    Returns
-    -------
-    list[str]
-        The IDs of the figures page extraction placed in those cells, in reading
-        order.
-    """
-
-    held = {
-        (atom.item, atom.row, atom.cell)
-        for source in sources
-        for atom in context.atoms(context.reference(source))
-    }
-    return [figure for figure, place in context.figure_cells.items() if place in held]
 
 
 def _repeats(
@@ -2311,9 +2149,9 @@ def _row_drops(
         if len(joins) != len(merged):
             issues.append(
                 pages.skip(
-                    f"{name} gives {_count(len(joins), 'cell join')}, but the merged "
+                    f"{name} gives {counted(len(joins), 'cell join')}, but the merged "
                     f"row, row {count} of {item.id}, has "
-                    f"{_count(len(merged), 'cell')}, so assembly applies the joins of "
+                    f"{counted(len(merged), 'cell')}, so assembly applies the joins of "
                     "the cells that exist",
                     details={
                         "field": f"{name}.cell_joins",
@@ -2569,7 +2407,7 @@ def _table_piece(
                 else earlier[-1]
             )
             if any(
-                _repeat_matches(form=form, printed=printed)
+                repeat_matches(form=form, printed=printed)
                 for candidate in candidates
                 if (printed := comparison_form(candidate.text or ""))
             ):
@@ -2843,6 +2681,77 @@ def _without_blank_lines(text: StyledText) -> StyledText:
     return text.slice(start=len(text.text))
 
 
+class LinkedGroups:
+    """Groups of IDs that links join, kept as a union-find structure."""
+
+    def __init__(self) -> None:
+        """Start with no IDs."""
+
+        self._parent: dict[str, str] = {}
+
+    def _root(self, key: str) -> str:
+        """Find the ID that stands for a key's group, adding the key if it is new.
+
+        Parameters
+        ----------
+        key
+            The ID.
+
+        Returns
+        -------
+        str
+            The group's root ID.
+        """
+
+        self._parent.setdefault(key, key)
+        root = key
+        while self._parent[root] != root:
+            root = self._parent[root]
+        # Point every ID on the way straight at the root, so later look-ups are short.
+        while self._parent[key] != root:
+            self._parent[key], key = root, self._parent[key]
+        return root
+
+    def add(self, key: str) -> None:
+        """Add an ID as a group of its own, unless it is in a group already.
+
+        Parameters
+        ----------
+        key
+            The ID.
+        """
+
+        self._root(key)
+
+    def groups(self) -> list[list[str]]:
+        """List the groups.
+
+        Returns
+        -------
+        list[list[str]]
+            Each group's IDs in the order they were first added, the groups in the
+            order of their first ID.
+        """
+
+        found: dict[str, list[str]] = {}
+        for key in list(self._parent):
+            found.setdefault(self._root(key), []).append(key)
+        return list(found.values())
+
+    def join(self, first: str, second: str) -> None:
+        """Put two IDs, and the groups they are in, into one group.
+
+        Parameters
+        ----------
+        first
+            One ID.
+        second
+            The other ID.
+        """
+
+        self._parent[self._root(second)] = self._root(first)
+
+
 class Reference(NamedTuple):
     """A reference to page content: an item, a list entry, a table row or a cell.
 
@@ -2936,21 +2845,21 @@ class Chain:
 
     Attributes
     ----------
-    _paths
-        The local boxes reached from each enclosed item, for the join request.
     items
         The items' IDs, in reading order.
     pages
         The pages they are on (0-based), in order.
+    paths
+        The local boxes reached from each enclosed item, for the join request.
     source_groups
         Each item's group of sources connected by continuations or boxes.
         Sharing an omission puts two groups in one request but leaves their
         content separate.
     """
 
-    _paths: dict[str, _BoxPath]
     items: list[str]
     pages: list[int]
+    paths: dict[str, BoxPath]
     source_groups: dict[str, str]
 
     @property
@@ -3721,7 +3630,7 @@ class WindowContext:
 
 
 def answer_units(
-    answer: ChainAnswer, *, containers: _Ancestry, context: ChainContext
+    answer: ChainAnswer, *, containers: Ancestry, context: ChainContext
 ) -> list[Unit]:
     """Build a chain's units from its answer, copying and joining the page text.
 
@@ -3824,7 +3733,7 @@ def apply_verdict(
     pieces, piece_issues = _applicable_pieces(pages=pages, verdict=verdict)
     issues = box_issues + caption_issues + piece_issues
 
-    late = _repeats_after_start(later=later, verdict=verdict)
+    late = repeats_after_start(later=later, verdict=verdict)
     # Rejecting a join cannot authorize another piece to omit its start.
     # Use the same starts as the duplicate check on the original verdict.
     starts = {piece.later_item for piece in verdict.pieces}
@@ -3962,7 +3871,7 @@ def broken_readings(answer: ChainAnswer, *, context: ChainContext) -> bool:
                 expected[sources] += 1
     if not expected:
         return False
-    units = answer_units(answer, containers=_Ancestry([]), context=context)
+    units = answer_units(answer, containers=Ancestry([]), context=context)
     actual = Counter(
         tuple(_source_atom(piece.source) for piece in reading.pieces)
         for unit in units
@@ -4032,6 +3941,25 @@ def check_atoms(
         )
 
 
+def counted(number: int, noun: str) -> str:
+    """Write a count with its noun, adding ``s`` for any number but 1.
+
+    Parameters
+    ----------
+    number
+        The count.
+    noun
+        The noun for one.
+
+    Returns
+    -------
+    str
+        Such as ``1 row`` or ``3 rows``.
+    """
+
+    return f"{number} {noun}" + ("" if number == 1 else "s")
+
+
 def find_chains(
     *,
     containers: Sequence[DocumentContainer],
@@ -4067,7 +3995,7 @@ def find_chains(
     }
     paths = _item_paths(containers=containers, pages=pages)
     inside = _items_inside(containers=containers, paths=paths)
-    groups = _Groups()
+    groups = LinkedGroups()
     for link in links:
         for _, piece in link.pieces:
             groups.join(first=piece.earlier_item, second=piece.later_item)
@@ -4089,9 +4017,9 @@ def find_chains(
         items = sorted(members, key=lambda item: places[item])
         chains.append(
             Chain(
-                _paths={item: paths[item] for item in items if item in paths},
                 items=items,
                 pages=sorted({places[item][0] for item in items}),
+                paths={item: paths[item] for item in items if item in paths},
                 source_groups={item: sources.get(item, item) for item in items},
             )
         )
@@ -4123,7 +4051,7 @@ def in_reading_order(units: Iterable[Unit], *, pages: Sequence[PageFile]) -> lis
     return sorted(units, key=lambda unit: places[unit.pieces[0].item])
 
 
-def item_units(*, containers: _Ancestry, pages: Sequence[PageFile]) -> list[Unit]:
+def item_units(*, containers: Ancestry, pages: Sequence[PageFile]) -> list[Unit]:
     """Copy every item of every page into a unit of its own, in reading order.
 
     Parameters
@@ -4268,6 +4196,55 @@ def link_captions(
     return linked
 
 
+def linked_repeats(
+    *,
+    left_out: Sequence[LeftOut],
+    links: Sequence["BreakLinks"],
+    pages: Sequence[PageFile],
+    units: Sequence[Unit],
+) -> dict[str, str]:
+    """Find whole-item repeats still needed by a caption or a table cell.
+
+    Parameters
+    ----------
+    left_out
+        Omissions from the chains that passed their checks.
+    links
+        Applied breaks, including captions on either side of a page.
+    pages
+        All page files in reading order.
+    units
+        Units built from accepted chain answers.
+
+    Returns
+    -------
+    dict[str, str]
+        Each needed item and a source that requires it.
+    """
+
+    repeats = {record.item for record in left_out if record.reason == "repeated_item"}
+    if not repeats:
+        return {}
+
+    # A different chain can assign a previously unplaced picture.
+    shown = _figure_tables(units)
+    needed = {item: shown[f"u-{item}"] for item in repeats if f"u-{item}" in shown}
+    targets = _item_targets(links=links, pages=pages)
+
+    # A kept caption can in turn restore an illustrated table. A group
+    # omitted in full has no incoming link and stays omitted.
+    pending = [
+        source for source in targets if source not in repeats or source in needed
+    ]
+    while pending:
+        source = pending.pop()
+        for target in targets.get(source, ()):
+            if target in repeats and target not in needed:
+                needed[target] = source
+                pending.append(target)
+    return needed
+
+
 def map_texts(unit: Unit, change: Callable[[Text], Text]) -> Unit:
     """Apply a change to every text a unit holds, in the order the unit holds them.
 
@@ -4329,7 +4306,7 @@ def merge_containers(
     """
 
     found: dict[str, tuple[int, Container]] = {}
-    groups = _Groups()
+    groups = LinkedGroups()
     for page in pages:
         for container in page.containers:
             found[container.id] = (page.page_index, container)
@@ -4365,7 +4342,7 @@ def merge_containers(
                 ],
             )
         )
-    ancestry = _Ancestry(merged)
+    ancestry = Ancestry(merged)
     for box in merged:
         box.container = ancestry.parent(box.pieces)
     return merged
@@ -4439,6 +4416,31 @@ def place_markers(
         for link in links
         for marker in link.markers
     ]
+
+
+def placed_in(sources: Sequence[str], *, context: "ChainContext") -> list[str]:
+    """List the figures placed in the page cells a slot of a chain's answer holds.
+
+    Parameters
+    ----------
+    sources
+        The slot's references.
+    context
+        The chain's context.
+
+    Returns
+    -------
+    list[str]
+        The IDs of the figures page extraction placed in those cells, in reading
+        order.
+    """
+
+    held = {
+        (atom.item, atom.row, atom.cell)
+        for source in sources
+        for atom in context.atoms(context.reference(source))
+    }
+    return [figure for figure, place in context.figure_cells.items() if place in held]
 
 
 def section_paths(units: Sequence[Unit], *, outline: Outline) -> list[Unit]:

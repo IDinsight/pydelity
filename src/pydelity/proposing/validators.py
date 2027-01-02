@@ -43,7 +43,7 @@ from pydelity.proposing.schemas import (
     SectionAnswer,
     SectionNote,
 )
-from pydelity.review import CheckFailure, SchemaCheckName, _Reason
+from pydelity.review import CheckFailure, Reason, SchemaCheckName
 from pydelity.utils.check_retries import failure_groups
 from pydelity.utils.fingerprints import comparison_value, fingerprint, json_decimal
 
@@ -115,16 +115,7 @@ OTHER_TEXT_SCHEMA: dict[str, JsonValue] = {
 POSITION_KEY = "position"
 
 
-@dataclass(frozen=True, kw_only=True)
-class _SchemaFile:
-    """Keep the decoded object and its canonical digest together for one call."""
-
-    problems: list[str]
-    schema: dict[str, JsonValue] | None = None
-    sha256: str | None = None
-
-
-def _additional_properties_problems(value: JsonValue) -> list[_Reason]:
+def _additional_properties_problems(value: JsonValue) -> list[Reason]:
     """Check an ``additionalProperties`` value.
 
     Parameters
@@ -134,7 +125,7 @@ def _additional_properties_problems(value: JsonValue) -> list[_Reason]:
 
     Returns
     -------
-    list[_Reason]
+    list[Reason]
         A problem unless the value is ``false``.
     """
 
@@ -142,7 +133,7 @@ def _additional_properties_problems(value: JsonValue) -> list[_Reason]:
         []
         if value is False
         else [
-            _Reason(
+            Reason(
                 condition="additional_properties",
                 message='"additionalProperties" must be false',
             )
@@ -150,7 +141,7 @@ def _additional_properties_problems(value: JsonValue) -> list[_Reason]:
     )
 
 
-def _any_of_problems(value: JsonValue) -> list[_Reason]:
+def _any_of_problems(value: JsonValue) -> list[Reason]:
     """Check an ``anyOf`` value.
 
     Parameters
@@ -160,14 +151,14 @@ def _any_of_problems(value: JsonValue) -> list[_Reason]:
 
     Returns
     -------
-    list[_Reason]
+    list[Reason]
         A problem unless the value is a non-empty list of objects.
     """
 
     if isinstance(value, list) and value and all(isinstance(v, dict) for v in value):
         return []
     return [
-        _Reason(
+        Reason(
             condition="any_of",
             message='"anyOf" must be a non-empty list of schema objects',
         )
@@ -425,7 +416,7 @@ def _convert(value: Any, *, pointer: str, problems: list[str]) -> JsonValue:  # 
     return value
 
 
-def _description_problems(value: JsonValue) -> list[_Reason]:
+def _description_problems(value: JsonValue) -> list[Reason]:
     """Check a ``description`` value.
 
     Parameters
@@ -435,20 +426,18 @@ def _description_problems(value: JsonValue) -> list[_Reason]:
 
     Returns
     -------
-    list[_Reason]
+    list[Reason]
         A problem unless the value is a string.
     """
 
     return (
         []
         if isinstance(value, str)
-        else [
-            _Reason(condition="description", message='"description" must be a string')
-        ]
+        else [Reason(condition="description", message='"description" must be a string')]
     )
 
 
-def _entry_problem(*, path: str | None, reason: str | None) -> _Reason | None:
+def _entry_problem(*, path: str | None, reason: str | None) -> Reason | None:
     """Check that an entry has a schema path or a reason, but not both.
 
     Parameters
@@ -460,25 +449,25 @@ def _entry_problem(*, path: str | None, reason: str | None) -> _Reason | None:
 
     Returns
     -------
-    _Reason | None
+    Reason | None
         The problem, or ``None`` when there is none.
     """
 
     if path is None and reason is None:
-        return _Reason(
+        return Reason(
             condition="empty_entry",
             message="has neither a path nor a reason. Give the JSON Pointer of the "
             "schema node it fills, or a reason to leave it out",
         )
     if path is not None and reason is not None:
-        return _Reason(
+        return Reason(
             condition="path_and_reason",
             message="has both a path and a reason. Give the JSON Pointer of the schema "
             "node "
             "it fills, or a reason to leave it out, and set the other to null",
         )
     if reason is not None and not reason.strip():
-        return _Reason(
+        return Reason(
             condition="blank_reason",
             message="has a blank reason. Say why it is left out",
         )
@@ -509,7 +498,7 @@ def _enum_key(value: JsonValue) -> tuple[str, JsonValue]:
     return "null", value
 
 
-def _enum_problems(value: JsonValue) -> list[_Reason]:
+def _enum_problems(value: JsonValue) -> list[Reason]:
     """Check an ``enum`` value.
 
     Parameters
@@ -519,7 +508,7 @@ def _enum_problems(value: JsonValue) -> list[_Reason]:
 
     Returns
     -------
-    list[_Reason]
+    list[Reason]
         A problem unless the value is a non-empty list, one for each value that is
         not a string, a finite number, a boolean or null, and one when a value is
         listed twice.
@@ -527,10 +516,10 @@ def _enum_problems(value: JsonValue) -> list[_Reason]:
 
     if not isinstance(value, list) or not value:
         return [
-            _Reason(condition="empty_enum", message='"enum" must be a non-empty list')
+            Reason(condition="empty_enum", message='"enum" must be a non-empty list')
         ]
     problems = [
-        _Reason(
+        Reason(
             condition="enum_type",
             message=f'"enum" holds {_JSON_LINE(item)}, which is not a string, number, '
             "boolean or null",
@@ -541,7 +530,7 @@ def _enum_problems(value: JsonValue) -> list[_Reason]:
     keys = [_enum_key(item) for item in value if _enum_value(item)]
     if len(set(keys)) < len(keys):
         problems.append(
-            _Reason(
+            Reason(
                 condition="duplicate_enum",
                 message='"enum" lists a value more than once',
             )
@@ -566,14 +555,6 @@ def _enum_value(value: JsonValue) -> bool:
     if isinstance(value, float):
         return math.isfinite(value)
     return value is None or isinstance(value, str | int)
-
-
-def _exclusion_reason(*, path: str | None, reason: str | None) -> str | None:
-    """Return the original reason only for a deliberate exclusion."""
-
-    if path is None and _entry_problem(path=path, reason=reason) is None:
-        return reason
-    return None
 
 
 def _failure(  # noqa: PLR0913 - each detail a failure can name
@@ -671,7 +652,7 @@ def _follow_refs(pointer: str, *, node: _Node, schema: _Node) -> tuple[str, _Nod
         pointer, node = ref_pointer(ref), target
 
 
-def _items_problems(value: JsonValue) -> list[_Reason]:
+def _items_problems(value: JsonValue) -> list[Reason]:
     """Check an ``items`` value.
 
     Parameters
@@ -681,14 +662,14 @@ def _items_problems(value: JsonValue) -> list[_Reason]:
 
     Returns
     -------
-    list[_Reason]
+    list[Reason]
         A problem unless the value is an object.
     """
 
     return (
         []
         if isinstance(value, dict)
-        else [_Reason(condition="items", message='"items" must be a schema object')]
+        else [Reason(condition="items", message='"items" must be a schema object')]
     )
 
 
@@ -717,7 +698,7 @@ def _json_type(value: JsonValue) -> str:
     return "null"
 
 
-def _key_problems(node: _Node, *, item: _Node) -> list[_Reason]:
+def _key_problems(node: _Node, *, item: _Node) -> list[Reason]:
     """Check the ``x-key`` of an array of objects.
 
     Parameters
@@ -729,7 +710,7 @@ def _key_problems(node: _Node, *, item: _Node) -> list[_Reason]:
 
     Returns
     -------
-    list[_Reason]
+    list[Reason]
         No problem for ``"position"``. Otherwise a problem when ``x-key`` is missing
         or is not a non-empty list of strings, one when it names a field twice, and
         one for each field it names that is not a property of the item or not in
@@ -738,7 +719,7 @@ def _key_problems(node: _Node, *, item: _Node) -> list[_Reason]:
 
     if "x-key" not in node:
         return [
-            _Reason(
+            Reason(
                 condition="missing_key",
                 message=f'the array of objects has no "x-key". {_KEY_FORMS}',
             )
@@ -752,7 +733,7 @@ def _key_problems(node: _Node, *, item: _Node) -> list[_Reason]:
         or not all(isinstance(key, str) for key in keys)
     ):
         return [
-            _Reason(
+            Reason(
                 condition="key_form",
                 message='"x-key" is neither "position" nor a non-empty list of item '
                 f"field names. {_KEY_FORMS}",
@@ -763,7 +744,7 @@ def _key_problems(node: _Node, *, item: _Node) -> list[_Reason]:
     problems = []
     if len(set(names)) < len(names):
         problems.append(
-            _Reason(
+            Reason(
                 condition="duplicate_field",
                 message='"x-key" lists a field more than once',
             )
@@ -773,7 +754,7 @@ def _key_problems(node: _Node, *, item: _Node) -> list[_Reason]:
     for name in dict.fromkeys(names):
         if not isinstance(properties, dict) or name not in properties:
             problems.append(
-                _Reason(
+                Reason(
                     condition=f"unknown_field:{name}",
                     message=f'"x-key" names "{name}", which is not a property of the '
                     "items",
@@ -781,7 +762,7 @@ def _key_problems(node: _Node, *, item: _Node) -> list[_Reason]:
             )
         elif not isinstance(required, list) or name not in required:
             problems.append(
-                _Reason(
+                Reason(
                     condition=f"optional_field:{name}",
                     message=f'"x-key" names "{name}", which is not in the items\' '
                     '"required"',
@@ -792,7 +773,7 @@ def _key_problems(node: _Node, *, item: _Node) -> list[_Reason]:
 
 def _keyword_problems(
     key: str, value: JsonValue, *, node: _Node, schema: _Node
-) -> list[_Reason]:
+) -> list[Reason]:
     """Check one keyword of a schema node.
 
     Parameters
@@ -808,13 +789,13 @@ def _keyword_problems(
 
     Returns
     -------
-    list[_Reason]
+    list[Reason]
         The keyword's problems, or one when it is not an accepted keyword.
     """
 
     if key == "$defs" and node is not schema:
         return [
-            _Reason(
+            Reason(
                 condition="nested_defs", message='"$defs" is accepted only at the root'
             )
         ]
@@ -828,7 +809,7 @@ def _keyword_problems(
     if rule is None:
         accepted = ", ".join(f'"{keyword}"' for keyword in ACCEPTED_KEYWORDS)
         return [
-            _Reason(
+            Reason(
                 condition="unknown_keyword",
                 message=f'"{key}" is not an accepted keyword. Use only {accepted}, and '
                 'annotations whose names start with "x-"',
@@ -922,7 +903,7 @@ def _links(schema: _Node) -> dict[str, list[str]]:
     return links
 
 
-def _named_nodes_problems(value: JsonValue, *, keyword: str) -> list[_Reason]:
+def _named_nodes_problems(value: JsonValue, *, keyword: str) -> list[Reason]:
     """Check a ``properties`` or ``$defs`` value.
 
     Parameters
@@ -934,21 +915,21 @@ def _named_nodes_problems(value: JsonValue, *, keyword: str) -> list[_Reason]:
 
     Returns
     -------
-    list[_Reason]
+    list[Reason]
         A problem unless the value is an object, and one for each of its names
         whose value is not an object.
     """
 
     if not isinstance(value, dict):
         return [
-            _Reason(
+            Reason(
                 condition="node_map",
                 message=f'"{keyword}" must be an object that maps names to schema '
                 "objects",
             )
         ]
     return [
-        _Reason(
+        Reason(
             condition=f"node_type:{name}",
             message=f'"{keyword}" gives "{name}" a value that is not a schema object',
         )
@@ -1011,7 +992,7 @@ def _parse(data: bytes) -> tuple[JsonValue, list[str]]:
     return value, problems
 
 
-def _printed_key_problems(field: _Node) -> list[_Reason]:
+def _printed_key_problems(field: _Node) -> list[Reason]:
     """Check that a key field of a proposed schema holds a value the document prints.
 
     Parameters
@@ -1021,7 +1002,7 @@ def _printed_key_problems(field: _Node) -> list[_Reason]:
 
     Returns
     -------
-    list[_Reason]
+    list[Reason]
         A problem when the field has no ``type``, or one that includes ``null``,
         one when its ``enum`` holds ``null``, and one when it has neither
         ``x-verbatim: true`` nor an ``enum``.
@@ -1031,18 +1012,18 @@ def _printed_key_problems(field: _Node) -> list[_Reason]:
     enum = field.get("enum")
     problems = []
     if not types:
-        problems.append(_Reason(condition="missing_type", message='has no "type"'))
+        problems.append(Reason(condition="missing_type", message='has no "type"'))
     elif "null" in types:
         problems.append(
-            _Reason(condition="nullable_type", message='can be null by its "type"')
+            Reason(condition="nullable_type", message='can be null by its "type"')
         )
     if isinstance(enum, list) and None in enum:
         problems.append(
-            _Reason(condition="nullable_enum", message='can be null by its "enum"')
+            Reason(condition="nullable_enum", message='can be null by its "enum"')
         )
     if field.get("x-verbatim") is not True and not isinstance(enum, list):
         problems.append(
-            _Reason(
+            Reason(
                 condition="no_printed_value",
                 message='has neither "x-verbatim": true nor an "enum"',
             )
@@ -1105,7 +1086,7 @@ def _record_types(schema: _Node) -> set[str]:
     return names
 
 
-def _ref_problems(value: JsonValue, *, schema: _Node) -> list[_Reason]:
+def _ref_problems(value: JsonValue, *, schema: _Node) -> list[Reason]:
     """Check a ``$ref`` value.
 
     Parameters
@@ -1117,7 +1098,7 @@ def _ref_problems(value: JsonValue, *, schema: _Node) -> list[_Reason]:
 
     Returns
     -------
-    list[_Reason]
+    list[Reason]
         A problem unless the value is ``#`` or ``#/$defs/<name>`` naming an entry
         of the root's ``$defs``.
     """
@@ -1125,7 +1106,7 @@ def _ref_problems(value: JsonValue, *, schema: _Node) -> list[_Reason]:
     if isinstance(value, str) and ref_target(value, schema=schema) is not None:
         return []
     return [
-        _Reason(
+        Reason(
             condition="ref",
             message=f'"$ref" {_JSON_LINE(value)} names no schema. Use "#" for the '
             "root, or "
@@ -1134,7 +1115,7 @@ def _ref_problems(value: JsonValue, *, schema: _Node) -> list[_Reason]:
     ]
 
 
-def _required_problems(value: JsonValue, *, node: _Node) -> list[_Reason]:
+def _required_problems(value: JsonValue, *, node: _Node) -> list[Reason]:
     """Check a ``required`` value.
 
     Parameters
@@ -1146,14 +1127,14 @@ def _required_problems(value: JsonValue, *, node: _Node) -> list[_Reason]:
 
     Returns
     -------
-    list[_Reason]
+    list[Reason]
         A problem unless the value is a list of strings, one when it names a
         property twice, and one for each name not in the node's ``properties``.
     """
 
     if not isinstance(value, list):
         return [
-            _Reason(
+            Reason(
                 condition="required_list",
                 message='"required" must be a list of property names',
             )
@@ -1161,7 +1142,7 @@ def _required_problems(value: JsonValue, *, node: _Node) -> list[_Reason]:
     names = [name for name in value if isinstance(name, str)]
     if len(names) < len(value):
         return [
-            _Reason(
+            Reason(
                 condition="required_names",
                 message='"required" must be a list of property names',
             )
@@ -1170,14 +1151,14 @@ def _required_problems(value: JsonValue, *, node: _Node) -> list[_Reason]:
     problems = []
     if len(set(names)) < len(names):
         problems.append(
-            _Reason(
+            Reason(
                 condition="duplicate_required",
                 message='"required" lists a name more than once',
             )
         )
     properties = node.get("properties")
     problems.extend(
-        _Reason(
+        Reason(
             condition=f"unknown_required:{name}",
             message=f'"required" names "{name}", which is not in "properties"',
         )
@@ -1185,66 +1166,6 @@ def _required_problems(value: JsonValue, *, node: _Node) -> list[_Reason]:
         if not isinstance(properties, dict) or name not in properties
     )
     return problems
-
-
-def _schema_object(data: bytes) -> _SchemaFile:
-    """Read the schema as a UTF-8 JSON object.
-
-    Each name must occur only once within its object. JSON syntax errors and
-    invalid UTF-8 bytes are reported with their line and column. Numbers must
-    retain their precision. JSON excludes ``NaN``, ``Infinity`` and ``-Infinity``.
-
-    Parameters
-    ----------
-    data
-        The bytes of a supplied schema or a saved proposal.
-
-    Returns
-    -------
-    _SchemaFile
-        The decoded object, its canonical digest and any problems found. If the
-        object cannot be read or represented as finite UTF-8 JSON, only the
-        problems are returned.
-    """
-
-    value, problems = _parse(data)
-    if value is None and problems:
-        return _SchemaFile(problems=problems)
-    if not isinstance(value, dict):
-        problems.append(f"the top level is {_json_type(value)}, not an object")
-        return _SchemaFile(problems=problems)
-    if problems:
-        return _SchemaFile(problems=problems)
-
-    # JSON escapes can denote unpaired surrogates.
-    try:
-        digest = canonical_sha256(value)
-    except (RecursionError, ValueError):
-        return _SchemaFile(
-            problems=["the schema cannot be represented as finite UTF-8 JSON"]
-        )
-    return _SchemaFile(problems=_schema_problems(value), schema=value, sha256=digest)
-
-
-def _schema_problems(schema: _Node) -> list[str]:
-    """Check the subset supported for user-supplied and edited schemas."""
-
-    failures = [*check_keywords(schema), *check_keys(schema), *check_verbatim(schema)]
-    return [failure.message for failure in failures]
-
-
-def _section_exclusions(
-    sections: Sequence[SectionAnswer | SectionNote],
-) -> dict[str, str]:
-    """Keep a section's reason only when one valid entry leaves it out."""
-
-    counts = Counter(section.unit for section in sections)
-    return {
-        section.unit: reason
-        for section in sections
-        if counts[section.unit] == 1
-        and (reason := _exclusion_reason(path=section.path, reason=section.reason))
-    }
 
 
 def _shape(value: JsonValue) -> JsonValue:
@@ -1303,7 +1224,7 @@ def _string_node(node: _Node) -> bool:
     return value == "string"
 
 
-def _type_problems(value: JsonValue) -> list[_Reason]:
+def _type_problems(value: JsonValue) -> list[Reason]:
     """Check a ``type`` value.
 
     Parameters
@@ -1313,7 +1234,7 @@ def _type_problems(value: JsonValue) -> list[_Reason]:
 
     Returns
     -------
-    list[_Reason]
+    list[Reason]
         A problem unless the value is a JSON type's name or a non-empty list of
         distinct ones.
     """
@@ -1325,14 +1246,14 @@ def _type_problems(value: JsonValue) -> list[_Reason]:
     if not names or len(names) < len(listed):
         types = ", ".join(f'"{name}"' for name in _TYPES)
         return [
-            _Reason(
+            Reason(
                 condition="invalid_type",
                 message=f'"type" must be one of {types}, or a non-empty list of them',
             )
         ]
     if len(set(names)) < len(names):
         return [
-            _Reason(
+            Reason(
                 condition="duplicate_type", message='"type" lists a type more than once'
             )
         ]
@@ -1357,7 +1278,7 @@ def _where(pointer: str) -> str:
 
 
 # How to check the keywords whose value is checked on its own.
-_VALUE_RULES: dict[str, Callable[[JsonValue], list[_Reason]]] = {
+_VALUE_RULES: dict[str, Callable[[JsonValue], list[Reason]]] = {
     "additionalProperties": _additional_properties_problems,
     "anyOf": _any_of_problems,
     "description": _description_problems,
@@ -1365,6 +1286,15 @@ _VALUE_RULES: dict[str, Callable[[JsonValue], list[_Reason]]] = {
     "items": _items_problems,
     "type": _type_problems,
 }
+
+
+@dataclass(frozen=True, kw_only=True)
+class SchemaFile:
+    """Keep the decoded object and its canonical digest together for one call."""
+
+    problems: list[str]
+    schema: dict[str, JsonValue] | None = None
+    sha256: str | None = None
 
 
 def canonical_sha256(schema: _Node) -> str:
@@ -1467,7 +1397,7 @@ def check_keys(schema: _Node) -> list[CheckFailure]:
             problems = _key_problems(node, item=item)
         elif "x-key" in node:
             problems = [
-                _Reason(
+                Reason(
                     condition="unexpected_key",
                     message='"x-key" is only for arrays of objects. Remove it',
                 )
@@ -2029,6 +1959,27 @@ def escape(name: str) -> str:
     return name.replace("~", "~0").replace("/", "~1")
 
 
+def exclusion_reason(*, path: str | None, reason: str | None) -> str | None:
+    """Return why a schema leaves out a section, if it says so.
+
+    Parameters
+    ----------
+    path
+        Where the section's facts go in the schema, if anywhere.
+    reason
+        The entry's reason.
+
+    Returns
+    -------
+    str | None
+        The reason, or ``None`` when the entry has a path or no valid reason.
+    """
+
+    if path is None and _entry_problem(path=path, reason=reason) is None:
+        return reason
+    return None
+
+
 def key_fields(node: _Node, *, schema: _Node) -> tuple[str, ...]:
     """Give the fields of an array key that passes the schema's key check.
 
@@ -2250,3 +2201,85 @@ def schema_nodes(schema: _Node) -> list[tuple[str, _Node]]:
         nodes.append((pointer, node))
         stack.extend(reversed(_children(pointer, node=node, root=node is schema)))
     return nodes
+
+
+def schema_object(data: bytes) -> SchemaFile:
+    """Read the schema as a UTF-8 JSON object.
+
+    Each name must occur only once within its object. JSON syntax errors and
+    invalid UTF-8 bytes are reported with their line and column. Numbers must
+    retain their precision. JSON excludes ``NaN``, ``Infinity`` and ``-Infinity``.
+
+    Parameters
+    ----------
+    data
+        The bytes of a supplied schema or a saved proposal.
+
+    Returns
+    -------
+    SchemaFile
+        The decoded object, its canonical digest and any problems found. If the
+        object cannot be read or represented as finite UTF-8 JSON, only the
+        problems are returned.
+    """
+
+    value, problems = _parse(data)
+    if value is None and problems:
+        return SchemaFile(problems=problems)
+    if not isinstance(value, dict):
+        problems.append(f"the top level is {_json_type(value)}, not an object")
+        return SchemaFile(problems=problems)
+    if problems:
+        return SchemaFile(problems=problems)
+
+    # JSON escapes can denote unpaired surrogates.
+    try:
+        digest = canonical_sha256(value)
+    except (RecursionError, ValueError):
+        return SchemaFile(
+            problems=["the schema cannot be represented as finite UTF-8 JSON"]
+        )
+    return SchemaFile(problems=schema_problems(value), schema=value, sha256=digest)
+
+
+def schema_problems(schema: _Node) -> list[str]:
+    """Find what pydelity does not support in a schema.
+
+    Parameters
+    ----------
+    schema
+        The domain schema.
+
+    Returns
+    -------
+    list[str]
+        A message for each problem.
+    """
+
+    failures = [*check_keywords(schema), *check_keys(schema), *check_verbatim(schema)]
+    return [failure.message for failure in failures]
+
+
+def section_exclusions(
+    sections: Sequence[SectionAnswer | SectionNote],
+) -> dict[str, str]:
+    """Keep a section's reason only when one valid entry leaves it out.
+
+    Parameters
+    ----------
+    sections
+        Each section's entry.
+
+    Returns
+    -------
+    dict[str, str]
+        The reason by the section's unit ID.
+    """
+
+    counts = Counter(section.unit for section in sections)
+    return {
+        section.unit: reason
+        for section in sections
+        if counts[section.unit] == 1
+        and (reason := exclusion_reason(path=section.path, reason=section.reason))
+    }

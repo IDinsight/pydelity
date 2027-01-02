@@ -212,18 +212,6 @@ class _Output(BaseModel):
     model_config = ConfigDict(use_attribute_docstrings=True)
 
 
-class _Reason(NamedTuple):
-    """Keep a stable condition alongside the explanation shown to the model."""
-
-    condition: str
-    message: str
-
-    def __str__(self) -> str:
-        """Show only the explanation in a diagnostic."""
-
-        return self.message
-
-
 class CheckFailure(_Output):
     """A problem a check found in a model's answer, or a difference from a hint."""
 
@@ -290,6 +278,18 @@ class CheckFailure(_Output):
 
         self._condition = condition
         return self
+
+
+class Reason(NamedTuple):
+    """Keep a stable condition alongside the explanation shown to the model."""
+
+    condition: str
+    message: str
+
+    def __str__(self) -> str:
+        """Show only the explanation in a diagnostic."""
+
+        return self.message
 
 
 class ReviewIssue(_Output):

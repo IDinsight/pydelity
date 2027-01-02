@@ -10,13 +10,13 @@ from dataclasses import dataclass, field
 
 # Package Library
 from pydelity.assembling.schemas import Text
-from pydelity.projecting.places import Place, _Printed, whitespace_free_form
+from pydelity.projecting.places import Place, PrintedText, whitespace_free_form
 from pydelity.styles import StyledText, StyleRun, quote_runs
 
 _HANGUL_JAMO = 0x1100
 
 # Each range belongs to one leaf in the normalized value, before merging.
-type _Portions = tuple[tuple[str, range], ...]
+type Portions = tuple[tuple[str, range], ...]
 type _Position = tuple[str, int]
 
 
@@ -50,7 +50,7 @@ class _Match:
 
 
 @dataclass(frozen=True)
-class _Partial:
+class PartialCharacter:
     """The normalized pieces quoted from one indivisible printed character."""
 
     place: str
@@ -60,17 +60,17 @@ class _Partial:
 
 
 @dataclass(frozen=True)
-class _Passage:
+class Passage:
     """The cited texts in document order and the positions a value proves.
 
     An unmatched value has no offsets. An ambiguous match can have an empty
     mapping when no character is common to every occurrence.
     """
 
-    parts: tuple[_Printed, ...]
+    parts: tuple[PrintedText, ...]
     offsets: dict[str, set[int]] | None
-    partials: tuple[_Partial, ...] = ()
-    portions: _Portions = ()
+    partials: tuple[PartialCharacter, ...] = ()
+    portions: Portions = ()
     whole: Text | None = None
     runs: tuple[StyleRun, ...] = ()
 
@@ -86,7 +86,7 @@ class _Source:
     origins: list[tuple[int, ...]] = field(default_factory=list)
     spans: dict[_Position, list[int]] = field(default_factory=dict)
 
-    def append(self, part: _Printed, *, base: int, offset: int) -> None:
+    def append(self, part: PrintedText, *, base: int, offset: int) -> None:
         """Add one printed text, keeping its optional prefix separate."""
 
         start = len(self.origins)
@@ -106,7 +106,7 @@ class _Source:
             if not normalized:
                 continue
             self.chunks.append(normalized)
-            for indices in _origins(text[a:b], form=normalized, start=a):
+            for indices in character_origins(text[a:b], form=normalized, start=a):
                 position = len(self.origins)
                 self.origins.append(tuple(base + i for i in indices))
                 # One source character can contribute to several NFC positions.
@@ -179,28 +179,7 @@ def _ends(
             active |= saved
 
 
-def _origins(text: str, *, form: str, start: int) -> Iterator[tuple[int, ...]]:
-    """Map each NFC character's decomposed parts to their original offsets."""
-
-    if text == form or text.isascii():
-        for index, char in enumerate(text, start):
-            if not char.isspace():
-                yield (index,) * len(unicodedata.normalize("NFD", char))
-        return
-
-    # Canonical ordering can move a mark past a different mark. Identical
-    # characters keep their order, including repeated vowels and accents.
-    offsets: dict[str, deque[int]] = defaultdict(deque)
-    for index, char in enumerate(text, start):
-        for piece in unicodedata.normalize("NFD", char):
-            offsets[piece].append(index)
-    for char in form:
-        yield tuple(
-            offsets[piece].popleft() for piece in unicodedata.normalize("NFD", char)
-        )
-
-
-def _portions(match: _Match, *, length: int, source: _Source) -> _Portions:
+def _portions(match: _Match, *, length: int, source: _Source) -> Portions:
     """Locate each contributing leaf in the quote, excluding list markers."""
 
     if not match.unique:
@@ -221,8 +200,8 @@ def _portions(match: _Match, *, length: int, source: _Source) -> _Portions:
 
 
 def _quote(
-    distinct: Mapping[_Position, _Printed], *, quote: str, styles: bool
-) -> _Passage:
+    distinct: Mapping[_Position, PrintedText], *, quote: str, styles: bool
+) -> Passage:
     """Resolve the quoted characters and credit only positions all matches share."""
 
     parts = tuple(distinct.values())
@@ -236,7 +215,7 @@ def _quote(
     needle = whitespace_free_form(quote)
     match = _bounds(needle, markers=source.markers, text="".join(source.chunks))
     if match is None:
-        return _Passage(offsets=None, parts=parts)
+        return Passage(offsets=None, parts=parts)
 
     # Only markers can be skipped. Every match includes the body
     # characters between the latest start and the earliest end. For a repeated
@@ -252,7 +231,9 @@ def _quote(
             )
             if pieces:
                 partials.append(
-                    _Partial(index=index, pieces=pieces, place=key, size=len(span))
+                    PartialCharacter(
+                        index=index, pieces=pieces, place=key, size=len(span)
+                    )
                 )
     whole = source.complete.get((match.start, match.end)) if match.unique else None
     runs = ()
@@ -269,7 +250,7 @@ def _quote(
                 ),
             )
         )
-    return _Passage(
+    return Passage(
         offsets=offsets,
         partials=tuple(partials),
         parts=parts,
@@ -284,7 +265,7 @@ def _style_positions(
 ) -> Iterable[tuple[int, int]]:
     """Pair the original offsets on either side of the verified match."""
 
-    targets = _origins(quote, form=form, start=0)
+    targets = character_origins(quote, form=form, start=0)
     positions: dict[int, int] = {}
     for target, index in zip(targets, match.indices(len(form)), strict=True):
         printed = origins[index]
@@ -315,6 +296,42 @@ def character_groups(text: str) -> Iterator[tuple[int, int]]:
         start = index
     if text:
         yield start, len(text)
+
+
+def character_origins(text: str, *, form: str, start: int) -> Iterator[tuple[int, ...]]:
+    """Find where each character of a normalized text comes from.
+
+    Parameters
+    ----------
+    text
+        The original text.
+    form
+        The text in NFC form, without spaces.
+    start
+        The offset of the text's first character.
+
+    Yields
+    ------
+    tuple[int, ...]
+        The offsets in the original text, for each character of the form.
+    """
+
+    if text == form or text.isascii():
+        for index, char in enumerate(text, start):
+            if not char.isspace():
+                yield (index,) * len(unicodedata.normalize("NFD", char))
+        return
+
+    # Canonical ordering can move a mark past a different mark. Identical
+    # characters keep their order, including repeated vowels and accents.
+    offsets: dict[str, deque[int]] = defaultdict(deque)
+    for index, char in enumerate(text, start):
+        for piece in unicodedata.normalize("NFD", char):
+            offsets[piece].append(index)
+    for char in form:
+        yield tuple(
+            offsets[piece].popleft() for piece in unicodedata.normalize("NFD", char)
+        )
 
 
 def common_positions(matches: set[tuple[int, ...]], *, count: int) -> set[int]:
@@ -354,7 +371,7 @@ def resolve_text(
     places: Mapping[str, Place],
     quote: str | None,
     styles: bool = False,
-) -> _Passage | None:
+) -> Passage | None:
     """Resolve a copy or quote once per printed position in the cited places.
 
     Parameters
@@ -370,7 +387,7 @@ def resolve_text(
 
     Returns
     -------
-    _Passage | None
+    Passage | None
         The distinct texts and matching offsets, or ``None`` for unseen places.
     """
 
@@ -382,7 +399,7 @@ def resolve_text(
     # Reading order keeps a quote from reversing a row's cells.
     # A parent sorts before its children and already includes their texts in
     # order. Different parts of a field can share a leaf but have distinct starts.
-    distinct: dict[_Position, _Printed] = {}
+    distinct: dict[_Position, PrintedText] = {}
     for source in sources:
         for part, offset in source.offsets():
             if part.leaf not in places:
@@ -394,10 +411,10 @@ def resolve_text(
 
     parts = tuple(distinct.values())
     if len(parts) != 1:
-        return _Passage(offsets=None, parts=parts)
+        return Passage(offsets=None, parts=parts)
     ((leaf, start),) = distinct
     whole = parts[0].text
-    return _Passage(
+    return Passage(
         offsets={leaf: set(range(start, start + len(whole.text)))},
         parts=parts,
         portions=((leaf, range(len(whitespace_free_form(whole.text)))),),

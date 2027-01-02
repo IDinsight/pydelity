@@ -51,7 +51,7 @@ from functools import cached_property
 from typing import Any
 
 # Package Library
-from pydelity.assembling.chains import _Ancestry, _BoxPath
+from pydelity.assembling.chains import Ancestry, BoxPath
 from pydelity.assembling.evidence import Evidence
 from pydelity.assembling.schemas import (
     DocumentFile,
@@ -62,12 +62,12 @@ from pydelity.assembling.schemas import (
     UnitReading,
     UnitTable,
 )
-from pydelity.projecting.schemas import Component, PlacementOutcome, _Destination
+from pydelity.projecting.schemas import Component, Destination, PlacementOutcome
 from pydelity.proposing.schemas import SchemaNotesFile
 from pydelity.proposing.validators import (
-    _exclusion_reason,
-    _section_exclusions,
+    exclusion_reason,
     schema_nodes,
+    section_exclusions,
 )
 
 # The ID of the entry, and of the window, for the text before the first heading.
@@ -127,7 +127,7 @@ class _Layout:
 
 
 @dataclass(frozen=True)
-class _Printed:
+class PrintedText:
     """One printed text, its source place and the marker before it, if any."""
 
     leaf: str
@@ -150,12 +150,12 @@ class _Routing:
 
         self._entries = _entries(notes)
         self._headings = {node.unit for node in document.outline.nodes}
-        self._index = _Ancestry(document.containers)
+        self._index = Ancestry(document.containers)
         self._nodes = {pointer for pointer, _ in schema_nodes(notes.domain_schema)}
 
     def _destination(
-        self, path: _BoxPath, *, furniture: bool, unit: Unit
-    ) -> _Destination:
+        self, path: BoxPath, *, furniture: bool, unit: Unit
+    ) -> Destination:
         """Explain a missing route or an invalid exclusion on this page."""
 
         entry = self._entry(path, furniture=furniture, unit=unit)
@@ -170,14 +170,14 @@ class _Routing:
             reason = "A single exclusion with a nonblank reason is required."
         else:
             reason = entry.reason
-        return _Destination(
+        return Destination(
             page_index=path.piece.page_index,
             path=entry.path if entry else None,
             reason=reason,
             status=status,
         )
 
-    def _entry(self, path: _BoxPath, *, furniture: bool, unit: Unit) -> _Entry | None:
+    def _entry(self, path: BoxPath, *, furniture: bool, unit: Unit) -> _Entry | None:
         """Keep a section heading's own entry and otherwise prefer explicit parts."""
 
         if not furniture and unit.id in self._headings:
@@ -263,7 +263,7 @@ class Place:
     holders: tuple[_Holders, ...]
     id: str
     pages: tuple[int, ...]
-    parts: tuple[_Printed, ...]
+    parts: tuple[PrintedText, ...]
     position: tuple[int, ...]
     within: tuple[str, ...]
     cell: str | None = None
@@ -291,7 +291,7 @@ class Place:
             return ()
         return tuple(part.leaf for part in self.parts)
 
-    def offsets(self) -> Iterator[tuple[_Printed, int]]:
+    def offsets(self) -> Iterator[tuple[PrintedText, int]]:
         """Give each text's start in its source place, excluding list markers."""
 
         offset = 0
@@ -368,20 +368,7 @@ class Placement:
     reason: str | None
     section: str | None
     unit: str
-    destinations: tuple[_Destination, ...] = ()
-
-    def for_coverage(self) -> "Placement":
-        """Require the same deliberate exclusion across every reported piece."""
-
-        if self.outcome != "left_out":
-            return self
-        reason = _exclusion_reason(path=self.path, reason=self.reason)
-        if reason and all(
-            piece.status == "left_out" and piece.path is None and piece.reason == reason
-            for piece in self.destinations
-        ):
-            return self
-        return replace(self, outcome="not_placed", path=None, reason=None)
+    destinations: tuple[Destination, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -467,6 +454,8 @@ def _context(unit_ids: Sequence[str], *, layout: _Layout) -> tuple[str, ...]:
             heading
             for heading in above
             if heading in layout.headings
+            # A kept outline can name a missing unit, which has no position, or page
+            # furniture, which is listed below.
             and heading in layout.flow
             and heading not in inside
         },
@@ -558,7 +547,7 @@ def _entries(notes: SchemaNotesFile) -> dict[str, _Entry]:
     """
 
     entries: dict[str, _Entry] = {}
-    exclusions = _section_exclusions(notes.sections)
+    exclusions = section_exclusions(notes.sections)
     for section in notes.sections:
         reason = (
             section.reason if section.path is not None else exclusions.get(section.unit)
@@ -575,15 +564,15 @@ def _entries(notes: SchemaNotesFile) -> dict[str, _Entry]:
     return entries
 
 
-def _field_parts(field: UnitField, *, leaf: str) -> Iterator[_Printed]:
+def _field_parts(field: UnitField, *, leaf: str) -> Iterator[PrintedText]:
     """Keep the field's prompt, value and choices distinct even when texts match."""
 
     if field.prompt is not None:
-        yield _Printed(component="prompt", leaf=leaf, text=field.prompt)
+        yield PrintedText(component="prompt", leaf=leaf, text=field.prompt)
     if field.value is not None:
-        yield _Printed(component="value", leaf=leaf, text=field.value)
+        yield PrintedText(component="value", leaf=leaf, text=field.value)
     for option in field.options:
-        yield _Printed(component="options", leaf=leaf, text=option)
+        yield PrintedText(component="options", leaf=leaf, text=option)
 
 
 def _outcome(entry: _Entry | None, *, nodes: set[str]) -> PlacementOutcome:
@@ -606,7 +595,7 @@ def _outcome(entry: _Entry | None, *, nodes: set[str]) -> PlacementOutcome:
     if entry is None:
         return "not_placed"
     if entry.path is None:
-        reason = _exclusion_reason(path=entry.path, reason=entry.reason)
+        reason = exclusion_reason(path=entry.path, reason=entry.reason)
         return "left_out" if reason else "not_placed"
     if entry.path in nodes:
         return "placed"
@@ -716,7 +705,7 @@ def _table_places(
     table: UnitTable,
     *,
     boxes: Mapping[tuple[int, str], _Holders],
-    children: Mapping[str, _Printed],
+    children: Mapping[str, PrintedText],
     parent: Place,
     start: int,
 ) -> list[Place]:
@@ -801,23 +790,23 @@ def _top_section(unit: Unit, *, headings: set[str]) -> str | None:
     return unit.id if unit.id in headings else None
 
 
-def _unit_parts(unit: Unit) -> Iterator[_Printed]:
+def _unit_parts(unit: Unit) -> Iterator[PrintedText]:
     """Attach each printed text to its source, including extra retained content."""
 
     if unit.text is not None:
-        yield _Printed(leaf=unit.id, text=unit.text)
+        yield PrintedText(leaf=unit.id, text=unit.text)
     for entry in unit.entries or ():
         marker = (entry.marker or "").strip()
-        yield _Printed(
+        yield PrintedText(
             leaf=entry.id, prefix=f"{marker} " if marker else "", text=entry.text
         )
     if unit.table is not None:
         for i, row in enumerate(unit.table.rows):
             for j, cell in enumerate(row):
                 if cell.text is not None:
-                    yield _Printed(leaf=f"{unit.id}/r{i}/c{j}", text=cell.text)
+                    yield PrintedText(leaf=f"{unit.id}/r{i}/c{j}", text=cell.text)
     if unit.figure is not None and unit.figure.text is not None:
-        yield _Printed(leaf=unit.id, text=unit.figure.text)
+        yield PrintedText(leaf=unit.id, text=unit.figure.text)
     if unit.field is not None:
         yield from _field_parts(field=unit.field, leaf=unit.id)
 
@@ -826,7 +815,7 @@ def _unit_places(
     unit: Unit,
     *,
     furniture: bool,
-    index: _Ancestry,
+    index: Ancestry,
     position: tuple[int, ...],
 ) -> list[Place]:
     """List a unit and its list entries, or its table's rows and cells, as places.

@@ -21,7 +21,7 @@ from pydantic_ai import Agent, ModelRetry, RunContext
 # Package Library
 from pydelity.proposing.schemas import MappingAnswer, ProposalAnswer
 from pydelity.proposing.validators import retry_message
-from pydelity.providers.factory import _agent
+from pydelity.providers.factory import create_agent
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.review import CheckFailure, SchemaCheckName
 from pydelity.utils.check_retries import RetryRule
@@ -75,7 +75,7 @@ def create_schema_agent[AnswerT: (MappingAnswer, ProposalAnswer)](  # noqa: PLR0
         The agent, to be run once.
     """
 
-    created: Agent[None, AnswerT] = _agent(
+    created: Agent[None, AnswerT] = create_agent(
         check_retries=check_retries,
         instructions=instructions,
         model=model,

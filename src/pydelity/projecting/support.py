@@ -10,7 +10,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from functools import cached_property
-from typing import TYPE_CHECKING, Literal
+from typing import Literal
 
 # Third Party Library
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
@@ -18,26 +18,23 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 # Package Library
 from pydelity.projecting.places import Place, whitespace_free_form
 from pydelity.projecting.positions import (
-    _origins,
-    _Partial,
-    _Portions,
+    PartialCharacter,
+    Portions,
     character_groups,
+    character_origins,
     common_positions,
 )
 from pydelity.projecting.schemas import Component, CoverageComponent, CoverageSupport
 from pydelity.proposing.validators import escape
-from pydelity.review import _Reason
+from pydelity.review import Reason
 from pydelity.utils.fingerprints import comparison_value
-
-if TYPE_CHECKING:
-    # Package Library
-    from pydelity.projecting.validators import AnswerWalk
 
 _CELL_DEPTH = 2
 _DECIMAL_MARKS = ".,\u066b\uff0c\uff0e"
 _DIGITS = re.compile(r"\d+")
 _EXPONENT = re.compile(r"[Ee][+\-\u2212\uff0b\uff0d\ufe62\ufe63]?\d+")
 _FRACTION = re.compile(r"([.,\u066b])([0-9]+)\Z")
+# A group of zeros can't start a grouped number, or 0.250 would read as 250.
 _GROUPED = re.compile(r"(?!0{1,3}\D)[0-9]{1,3}([.,\u066c])[0-9]{3}(?:\1[0-9]{3})*")
 _GROUP_SIZE = 3
 _LEADING_SEPARATOR = re.compile(rf"(?<!\w)([{_DECIMAL_MARKS}])(?=\d)")
@@ -46,6 +43,8 @@ _MINUS = frozenset("-\u2212\uff0d\ufe63")
 _NUMBER_FORMS = str.maketrans("\uff0e\uff0c\u2212\uff0d\ufe63\uff0b\ufe62", ".,---++")
 _NUMBER_SEPARATOR = re.compile(r"(?<=\d)[^\S\r\n]*([^\s\d]+)[^\S\r\n]*(?=\d)")
 _SCALE = frozenset("%‰‱٪\uff05﹪°℃℉")
+# `_separator` would miss these by category. Without the apostrophe, 1000 can't match a
+# number printed with one after the 1.
 _SEPARATORS = frozenset("\u2044\u2215\u2236\u2019")
 _SIGNS = frozenset("+\u2212±∓﹢\uff0b")
 _WORD = re.compile(r"\S+")
@@ -56,7 +55,7 @@ _WORD = re.compile(r"\S+")
 type _Basis = Literal["copy", "quote", "value", "record"]
 type _Layout = dict[tuple[int, bool, str], range]
 type _Marks = Mapping[int, Sequence[tuple[range, str]]]
-type _Origin = CoverageSupport | _Mark | _Number | _Partial | _Words
+type ValueSource = CoverageSupport | _Mark | _Number | PartialCharacter | _Words
 type _Scalar = bool | float | int | str
 type _Span = tuple[int, ...]
 type _Spans = Mapping[str, Sequence[_Span]]
@@ -208,29 +207,31 @@ class _Words:
 class Contributions:
     """The sources an answer gives for its values, by the value's original pointer."""
 
-    failures: list[tuple[Literal["shape", "places"], str, _Reason]] = field(
+    failures: list[tuple[Literal["shape", "places"], str, Reason]] = field(
         default_factory=list
     )
-    values: dict[str, list[_Origin]] = field(default_factory=dict)
+    values: dict[str, list[ValueSource]] = field(default_factory=dict)
     _records: dict[str, _Unclaimed] = field(default_factory=dict)
 
-    def with_inferred(self, walk: "AnswerWalk") -> dict[str, Sequence[_Origin]]:
+    def with_inferred(
+        self, verbatim: Mapping[str, set[str]]
+    ) -> dict[str, Sequence[ValueSource]]:
         """Add the sources each record's own citations give its other values.
 
         Parameters
         ----------
-        walk
-            The walk of the same answer.
+        verbatim
+            The printed places each record's copies and quotes use, by the record's
+            pointer.
 
         Returns
         -------
-        dict[str, Sequence[_Origin]]
+        dict[str, Sequence[ValueSource]]
             Each value's sources by its original pointer, until the merge knows its
             final one.
         """
 
-        found: dict[str, Sequence[_Origin]] = dict(self.values)
-        verbatim = _verbatim_leaves(walk)
+        found: dict[str, Sequence[ValueSource]] = dict(self.values)
         for at, record in self._records.items():
             for key, support in _record(record, verbatim=verbatim.get(at, set())):
                 found[at + key] = support
@@ -248,6 +249,7 @@ def _adjacent_digit(text: str, *, index: int, step: int) -> int | None:
             return index
         if step == 1 and (decimal := _LEADING_SEPARATOR.match(text, index)):
             return decimal.end()
+        # Without this pair, the minus in -$5 would belong to no digit.
         if (_sign(symbol) and unicodedata.category(char) == "Sc") or (
             unicodedata.category(symbol) == "Sc" and _sign(char)
         ):
@@ -284,6 +286,8 @@ def _attribute(  # noqa: PLR0913 - record and source locations for this entry
     """Reject malformed, indirect or invisible attributions on reads and retries."""
 
     if isinstance(raw, dict) and isinstance(pointer := raw.get("pointer"), str):
+        # Claim the pointer even if the entry is rejected. Otherwise the record's
+        # citations would support a value whose own source is wrong.
         claimed.add(pointer)
     try:
         entry = _Attribution.model_validate(raw)
@@ -292,7 +296,7 @@ def _attribute(  # noqa: PLR0913 - record and source locations for this entry
             (
                 "shape",
                 path,
-                _Reason(
+                Reason(
                     condition="attribution_form",
                     message="expected pointer and place with valid qualifiers",
                 ),
@@ -304,7 +308,7 @@ def _attribute(  # noqa: PLR0913 - record and source locations for this entry
             (
                 "shape",
                 path,
-                _Reason(
+                Reason(
                     condition="attribution_pointer",
                     message="point to a direct nonblank scalar outside a copy or "
                     "quote and use only the applicable qualifiers",
@@ -318,7 +322,7 @@ def _attribute(  # noqa: PLR0913 - record and source locations for this entry
             (
                 "places",
                 path,
-                _Reason(
+                Reason(
                     condition="attribution_source",
                     message="cite a visible leaf with a matching fragment, state or "
                     "picture link",
@@ -354,12 +358,13 @@ def _between_amounts(text: str, *, index: int) -> bool:
     return True
 
 
-def _boolean(place: Place, *, basis: _Basis, value: bool) -> Sequence[_Origin]:
+def _boolean(place: Place, *, basis: _Basis, value: bool) -> Sequence[ValueSource]:
     """Accept a matching field state or one unambiguous mark."""
 
     if _checked(place) is value:
         return [_support(place, basis=basis, component="checked")]
     parts = place.once(_components)
+    # A recorded state decides. Otherwise false could claim the mark of a ticked box.
     if len(parts) == 1 and parts[0].component == "mark" and _checked(place) is None:
         return _mark(basis=basis, part=parts[0], place=place, value=value)
     return []
@@ -485,7 +490,7 @@ def _explicit(
     cell: str | None,
     places: Mapping[str, Place],
     value: _Reading,
-) -> Sequence[_Origin]:
+) -> Sequence[ValueSource]:
     """Check the source independently of the answer's object citation union."""
 
     place = places.get(entry.place)
@@ -515,7 +520,7 @@ def _explicit(
 
 def _fragment(
     entry: _Attribution, *, place: Place, value: _Reading
-) -> Sequence[_Origin]:
+) -> Sequence[ValueSource]:
     """Resolve an overlapping occurrence in the original component."""
 
     text = entry.text or ""
@@ -565,7 +570,7 @@ def _fragment_words(
 
 def _mark(
     place: Place, *, basis: _Basis, part: _Range, value: _Scalar
-) -> Sequence[_Origin]:
+) -> Sequence[ValueSource]:
     """Limit a literal piece of a mark to its own printed positions."""
 
     start, end = part.start, part.end
@@ -707,6 +712,7 @@ def _missing(
     start = None
     end = 0
     for index in range(part.start, part.end):
+        # Punctuation between words isn't a gap, unless it is part of a number.
         if (
             part.component != "mark"
             and index not in marks
@@ -771,6 +777,7 @@ def _number_claim(
             )
             repeated = False
         elif priority == best.priority:
+            # Either of two equal matches could be the source, so credit neither.
             repeated = True
 
     return [best] if best is not None and not repeated else []
@@ -787,7 +794,7 @@ def _number_form(text: str) -> str:
 
 def _number_fragment(
     place: Place, *, start: int, text: str, value: _Reading
-) -> Sequence[_Origin] | None:
+) -> Sequence[ValueSource] | None:
     """Check a numeric symbol against its amount, whether attached or spaced.
 
     Return None for ordinary fragments. An empty list rejects a claim when
@@ -972,6 +979,7 @@ def _number_tokens(
     digits = _DIGITS.finditer(text)
     end = 0
     for first in digits:
+        # These digits belong to the exponent before them and are not an amount.
         if first.start() < end:
             continue
         start, stop = first.span()
@@ -1017,6 +1025,7 @@ def _numerals(text: str) -> Iterator[tuple[range, range]]:
     separators = {}
     joins = set()
     for match in _number_separators(adjacent_dashes=True, text=text):
+        # Numbers on separate lines are separate amounts.
         if _LINE_BREAK.search(match[0]):
             continue
         if all(char in _DECIMAL_MARKS + "\u066c" for char in match[1]):
@@ -1108,7 +1117,7 @@ def _printed(
 
 
 def _proven_ranges(
-    origins: Sequence[_Origin], *, portions: _Portions, value: str
+    origins: Sequence[ValueSource], *, portions: Portions, value: str
 ) -> dict[str, _Evidence]:
     """Reserve the positions each original reading used in the final scalar."""
 
@@ -1127,7 +1136,9 @@ def _proven_ranges(
 
     if portions:
         # Equal keys can have different spacing or Unicode compositions.
-        targets = tuple(_origins(value, form=whitespace_free_form(value), start=0))
+        targets = tuple(
+            character_origins(value, form=whitespace_free_form(value), start=0)
+        )
         for key, indices in portions:
             evidence = proven.setdefault(key, _Evidence())
             for index in indices:
@@ -1143,7 +1154,7 @@ def _read(place: Place) -> _Reading:
 
 def _record(
     record: _Unclaimed, *, verbatim: set[str]
-) -> Iterator[tuple[str, Sequence[_Origin]]]:
+) -> Iterator[tuple[str, Sequence[ValueSource]]]:
     """Pair only unambiguous direct payloads within this original record."""
 
     direct, sources = record.values, record.sources
@@ -1157,8 +1168,10 @@ def _record(
     pending = None
     for key, item in direct.items():
         value = item.value
+        # A description isn't printed text. Its picture is credited below.
         if any(value == description for _, description in figures):
             continue
+        # Two booleans could each claim the same printed box.
         if isinstance(value, bool) and len(booleans) != 1:
             continue
         choices = [
@@ -1217,7 +1230,7 @@ def _same_magnitude(*, exponent: str, point: int, spelling: str, token: str) -> 
 
 def _scalar(
     place: Place, *, basis: _Basis, value: _Reading, span: tuple[int, int] | None = None
-) -> Sequence[_Origin]:
+) -> Sequence[ValueSource]:
     """Compare a nonverbatim scalar only within the specific source leaf."""
 
     if isinstance(value.value, bool):
@@ -1297,7 +1310,7 @@ def _sign(char: str) -> bool:
     return char in _SIGNS or unicodedata.category(char) == "Pd"
 
 
-def _state_sources(origins: Iterable[_Origin]) -> set[tuple[str, str]]:
+def _state_sources(origins: Iterable[ValueSource]) -> set[tuple[str, str]]:
     """Distinguish a field's checked state from a mark in its printed text."""
 
     states = set()
@@ -1366,26 +1379,6 @@ def _uncertain_positions(
     }
 
 
-def _verbatim_leaves(walk: "AnswerWalk") -> dict[str, set[str]]:
-    """Group the printed places actually used by copies and quotes by record."""
-
-    leaves: dict[str, set[str]] = {}
-    for cited in walk.cited.values():
-        if cited.kind == "object":
-            continue
-        owner = cited.pointer.rpartition("/")[0]
-        while owner and owner not in walk.records:
-            owner = owner.rpartition("/")[0]
-        if cited.sequence is not None:
-            leaves.setdefault(owner, set()).update(cited.places)
-        elif cited.passage is not None and cited.passage.offsets is not None:
-            # A quote from a row can use only one of its cells.
-            used = leaves.setdefault(owner, set())
-            used.update(cited.passage.offsets)
-            used.update(part.place for part in cited.passage.partials)
-    return leaves
-
-
 def _word_claims(
     claims: Sequence[_Words], *, evidence: _Evidence, printed: str
 ) -> dict[str, set[_Span]]:
@@ -1419,6 +1412,8 @@ def _word_marks(span: _Span, *, marks: _Marks) -> _Layout:
         for slot, anchor in enumerate(span)
         for source, symbol in marks.get(anchor, ())
         if source.start not in included
+        # Ignore a separator after the last digit. Otherwise "1" would be credited to
+        # the second 1 in "1, 1".
         if source.start < span[-1]
         or (len(symbol) == 1 and (_sign(symbol) or not _separator(symbol)))
     }
@@ -1549,8 +1544,9 @@ def _words(text: str, *, offset: int = 0) -> dict[str, list[_Span]]:
 
 
 def contributions(
-    walk: "AnswerWalk",
+    records: Mapping[str, Mapping[str, JsonValue]],
     *,
+    bad_forms: frozenset[str],
     cite: str,
     name: str,
     places: Mapping[str, Place],
@@ -1559,8 +1555,8 @@ def contributions(
 
     result = Contributions()
     parents: dict[str, str | None] = {}
-    for at, record in walk.records.items():
-        direct = _direct(record, at=at, bad_forms=walk.bad_forms, cite=cite, name=name)
+    for at, record in records.items():
+        direct = _direct(record, at=at, bad_forms=bad_forms, cite=cite, name=name)
         listed = record.get(cite)
         sources = (
             [
@@ -1581,7 +1577,7 @@ def contributions(
                 (
                     "shape",
                     path,
-                    _Reason(
+                    Reason(
                         condition="attribution_array",
                         message="expected an array of attributions",
                     ),
@@ -1616,12 +1612,12 @@ def contributions(
 
 
 def final_support(
-    origins: Sequence[_Origin],
+    origins: Sequence[ValueSource],
     *,
     places: Mapping[str, Place],
-    portions: _Portions,
+    portions: Portions,
     value: JsonValue,
-) -> Iterator[CoverageSupport | _Partial]:
+) -> Iterator[CoverageSupport | PartialCharacter]:
     """Reconcile numbers, words and marks once per surviving scalar and place."""
 
     claims: dict[str, list[_Words]] = {}
@@ -1668,7 +1664,7 @@ def reading_support(
 
 
 def split_support(
-    partials: Sequence[tuple[str, _Partial]], *, places: Mapping[str, Place]
+    partials: Sequence[tuple[str, PartialCharacter]], *, places: Mapping[str, Place]
 ) -> Iterator[CoverageSupport]:
     """Credit a character split across quotes only if all its pieces survived."""
 

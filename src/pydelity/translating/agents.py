@@ -12,7 +12,7 @@ from pydantic_ai import Agent, ModelRetry, RunContext
 
 # Package Library
 from pydelity.assembling.prompts import PlainBatch
-from pydelity.providers.factory import _agent
+from pydelity.providers.factory import create_agent
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.review import TranslationCheckName
 from pydelity.translating.schemas import TextOnlyTranslationAnswer, TranslationAnswer
@@ -54,7 +54,7 @@ def create_translation_agent(  # noqa: PLR0913 - the request's parts and checks
         The agent, to be run once.
     """
 
-    created: Agent[None, TranslationAnswer] = _agent(
+    created: Agent[None, TranslationAnswer] = create_agent(
         check_retries=check_retries,
         instructions=instructions,
         model=model,

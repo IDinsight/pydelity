@@ -36,24 +36,24 @@ from pydelity.config.schemas import Config, is_language_tag, standard_language_t
 from pydelity.costs.budget import (
     TYPICAL_OUTPUT_TOKENS,
     TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS,
-    _survey_estimate,
-    _SurveyRequestSize,
+    SurveyRequestSize,
+    survey_estimate,
 )
-from pydelity.costs.schemas import StepEstimate, _Growth, _Job, _JobTarget, _RangeTarget
+from pydelity.costs.schemas import Growth, Job, JobTarget, RangeTarget, StepEstimate
 from pydelity.errors import ProviderError
 from pydelity.extracting.rendering import PdfWorker
 from pydelity.pipeline.current import Basis, OutputFolder, Saved
-from pydelity.providers.ledger_model import LedgerModel, _fallback
+from pydelity.providers.ledger_model import LedgerModel, fallback_request
 from pydelity.providers.profiles import PdfTransport
 from pydelity.providers.uploads import PdfAttachment
 from pydelity.review import CheckFailure, ReviewIssue, SurveyCheckName, SurveyHintName
 from pydelity.schema_versions import SURVEY_SCHEMA_VERSION
 from pydelity.surveying.facts import (
     FACTS_FILE_NAME,
-    _same_survey_source,
     current_facts,
     facts_digest,
     range_facts,
+    same_survey_source,
     summarize,
 )
 from pydelity.surveying.llm import (
@@ -108,25 +108,25 @@ from pydelity.surveying.validators import (
     run_range_checks,
 )
 from pydelity.utils.answers import (
-    _Checks,
-    _matching_review,
-    _reviewed_answer,
-    _select_answer,
+    CorrectionChecks,
     issue_requests,
+    matching_review,
     prove_requests,
+    reviewed_answer,
+    select_answer,
 )
 from pydelity.utils.check_retries import mark_kept
 from pydelity.utils.coroutines import warn
 from pydelity.utils.fingerprints import (
-    _Completed,
-    _Producer,
-    _RequestInputs,
-    _Review,
+    CompletedRequest,
+    ProducerRecord,
+    RequestInputs,
+    ReviewRecord,
     prompt_hash,
 )
 from pydelity.utils.pdf import PdfInfo, PdfRange, cut_pages, request_fingerprint
 from pydelity.utils.prompts import PromptPair
-from pydelity.utils.visibility import _visibility_sha256
+from pydelity.utils.visibility import visibility_sha256
 
 # The label for content that no other label fits, which every profile has.
 _OTHER_LABEL = Label(
@@ -145,9 +145,6 @@ _PAGE_TIED_CHECKS: tuple[SurveyCheckName, ...] = (
     "page_numbering",
     "writing_direction",
 )
-
-# First and last page indexes, with the accepted original for a review only.
-type _Cut = tuple[int, int, SurveyOriginal | None]
 
 # The survey's file name in the output folder.
 SURVEY_FILE_NAME = "pdf_survey.json"
@@ -187,8 +184,10 @@ class _Part:
     first: int
     last: int
     cut: bool = False
+    # Set for a part asked for in this run. It has no saved proof, and checking for one
+    # would ask the surveyor or the verifier again.
     fresh: bool = False
-    proof: _Review | None = None
+    proof: ReviewRecord | None = None
     review: SurveyVerification | None = None
 
     def _current(
@@ -199,10 +198,10 @@ class _Part:
         if self.fresh:
             return self.review
         inputs = context.inputs
-        found = _matching_review(
+        found = matching_review(
             answer=answer,
             check_retries=inputs.settings.check_retries,
-            matches=lambda record, _review: request._matches(
+            matches=lambda record, _review: request.matches(
                 answer=answer,
                 bounds=_bounds(first=self.first, inputs=inputs, last=self.last),
                 inputs=inputs,
@@ -235,11 +234,11 @@ class _Pending:
 
         return self.unit.cut if self.part is None else self.part.cut
 
-    def job(self, inputs: SurveyInputs) -> _Job:
+    def job(self, inputs: SurveyInputs) -> Job:
         """Use the same target as live PDF requests."""
 
         first, last = self._pages()
-        return _Job(
+        return Job(
             agent=SURVEYOR if self.part is None else VERIFIER,
             step="survey",
             target=_pages_target(first=first, inputs=inputs, last=last),
@@ -269,9 +268,11 @@ class _Unit:
     parts: list[_Part]
     cached: _Replayed | None = field(default=None, repr=False)
     cut: bool = False
+    # The failures left in an answer from this run. An empty list still counts, or the
+    # surveyor would be asked again.
     fresh: list[str] | None = None
     original: SurveyOriginal | None = None
-    proof: _Producer | None = None
+    proof: ProducerRecord | None = None
 
     @classmethod
     def _unanswered(cls, *, first: int, last: int, cut: bool = False) -> "_Unit":
@@ -287,7 +288,7 @@ class _Unit:
 
         if self.fresh is not None:
             return self.fresh
-        if self.proof is None or not request._matches(
+        if self.proof is None or not request.matches(
             answer=None,
             bounds=_bounds(first=self.first, inputs=context.inputs, last=self.last),
             inputs=context.inputs,
@@ -355,7 +356,7 @@ class _Unit:
         selected = (
             None
             if exhausted is None
-            else _select_answer(
+            else select_answer(
                 check=check,
                 check_retries=context.inputs.settings.check_retries,
                 checks=check(answer=original.answer, attempts=original.attempts),
@@ -530,10 +531,10 @@ class _SurveyPlan:
             return self.price(self.pending, config=config, split=False)
         estimate = self.price(self.pending, config=config)
         if self._can_split_later():
-            return estimate._conditional([_Growth.SURVEY_RANGES], verify=self.verify)
+            return estimate._conditional([Growth.SURVEY_RANGES], verify=self.verify)
         return estimate
 
-    def forecast_inputs(self) -> list[tuple[_Job, SurveyAnswer | None]]:
+    def forecast_inputs(self) -> list[tuple[Job, SurveyAnswer | None]]:
         """Keep each job with the earlier answer used to price its request."""
 
         return [(job.job(self.context.inputs), job.earlier) for job in self.pending]
@@ -578,7 +579,7 @@ class _SurveyPlan:
                     request=job.request,
                 )
             requests.append(size)
-        return _survey_estimate(config=config, requests=requests, split=split)
+        return survey_estimate(config=config, requests=requests, split=split)
 
     def replay(self) -> None:
         """Only an entirely settled selection can supply the saved profile."""
@@ -742,7 +743,7 @@ def _checked_review(
 
     if review is None:
         return _KeptAnswer(answer=answer, attempts=attempts, verification=None)
-    current, chosen = _reviewed_answer(
+    current, chosen = reviewed_answer(
         check=_checker(request),
         check_retries=check_retries,
         eligible=True,
@@ -758,7 +759,7 @@ def _checked_review(
     return _KeptAnswer(answer=answer, attempts=attempts, verification=current)
 
 
-def _checker(request: SurveyRequest) -> _Checks[SurveyAnswer]:
+def _checker(request: SurveyRequest) -> CorrectionChecks[SurveyAnswer]:
     """Apply the live checks to the original or a proposed correction."""
 
     def check(*, answer: SurveyAnswer, attempts: int) -> list[CheckResult]:
@@ -860,11 +861,11 @@ def _corrected(
 
 
 def _current_survey(
-    *, facts: PdfFacts, records: Sequence[_Review], survey: PdfSurvey
+    *, facts: PdfFacts, records: Sequence[ReviewRecord], survey: PdfSurvey
 ) -> bool:
     """Inspect a published selection without a PDF, credentials or a new request."""
 
-    if not _same_survey_source(facts=facts, survey=survey):
+    if not same_survey_source(facts=facts, survey=survey):
         return False
     context = _Context(facts=facts, inputs=survey.inputs)
     if (
@@ -973,7 +974,7 @@ async def _cut_range(step: SurveyStep, *, first: int, last: int) -> PdfRange:
             cut_pages,
             first=first,
             last=last,
-            snapshot=step.worker._snapshot,
+            snapshot=step.worker.snapshot,
             source=step.pdf,
         )
     )
@@ -991,7 +992,7 @@ async def _cut_request(job: _Pending, *, plan: _SurveyPlan, step: SurveyStep) ->
         if job.part is None and pending.unit is job.unit and pending.part is not None
     ]
     halves = plan.cut(job)
-    await step.model._split(
+    await step.model.split(
         children=plan.price(halves, config=step.config),
         parent=job.job(inputs),
         review_targets=review_targets,
@@ -1014,6 +1015,7 @@ async def _dispatch(
             plan.pages = await _cut_range(step, first=first, last=last)
             attachment = None
         request = replace(request, pages=plan.pages)
+    # The replay from before still lists this request, and it would be sent again.
     job.unit.cached = None
     try:
         with _range_fallback(job):
@@ -1039,6 +1041,7 @@ async def _finish_survey(
     rest = plan.forecast_inputs()[1:]
     while plan.pending:
         job = plan.pending[0]
+        # Keep the forecast from before a cut. Either half can change a later prompt.
         if not job.cut:
             planned, rest = job, plan.forecast_inputs()[1:]
         attachment = await _dispatch(job, attachment=attachment, plan=plan, step=step)
@@ -1047,7 +1050,7 @@ async def _finish_survey(
         plan.replay()
         cut = [item for item in plan.pending if item.cut]
         if cut:
-            await step.model._reprice_ranges(plan.price(cut, config=step.config))
+            await step.model.reprice_ranges(plan.price(cut, config=step.config))
         # A new producer supplies the review proposal. A correction can
         # change a later prompt even when its page bounds stay the same.
         # The approval of a new survey already covers its review.
@@ -1056,7 +1059,7 @@ async def _finish_survey(
             and plan.pending
             and (planned.part is None or plan.forecast_inputs() != rest)
         ):
-            await step.model._plan(
+            await step.model.plan(
                 estimate=plan.estimate(step.config),
                 reason="Rechecking the remaining survey requests after an answer",
             )
@@ -1232,17 +1235,17 @@ def _merged_checks(ranges: Sequence[SurveyRange]) -> list[CheckResult]:
     ]
 
 
-def _pages_target(*, first: int, inputs: SurveyInputs, last: int) -> _JobTarget:
+def _pages_target(*, first: int, inputs: SurveyInputs, last: int) -> JobTarget:
     """Tell a request about some pages from one about the original PDF."""
 
     if _bounds(first=first, inputs=inputs, last=last) is None:
-        return _JobTarget()
-    return _RangeTarget(first=first, last=last)
+        return JobTarget()
+    return RangeTarget(first=first, last=last)
 
 
 def _producer_size(
-    *, config: Config, job: _Job, page_count: int, request: SurveyRequest, verify: bool
-) -> _SurveyRequestSize:
+    *, config: Config, job: Job, page_count: int, request: SurveyRequest, verify: bool
+) -> SurveyRequestSize:
     """Use a typical answer for a review paired with its pending producer."""
 
     if verify:
@@ -1250,8 +1253,8 @@ def _producer_size(
     else:
         producer = _length(prompts=request.prompts, schema=SurveyAnswer)
         reviewer = None
-    return _SurveyRequestSize(
-        _job=job, page_count=page_count, prompt_chars=producer, verifier_chars=reviewer
+    return SurveyRequestSize(
+        job=job, page_count=page_count, prompt_chars=producer, verifier_chars=reviewer
     )
 
 
@@ -1368,9 +1371,9 @@ def _range_fallback(job: _Pending) -> AbstractContextManager[None]:
     if not job.cut:
         return nullcontext()
     first, last = job._pages()
-    return _fallback(
-        growth=_Growth.SURVEY_RANGES,
-        reason=f"Survey of {PdfRange._label(first=first, last=last)}",
+    return fallback_request(
+        growth=Growth.SURVEY_RANGES,
+        reason=f"Survey of {PdfRange.range_label(first=first, last=last)}",
         typical=(
             TYPICAL_OUTPUT_TOKENS
             if job.part is None
@@ -1594,7 +1597,7 @@ def _report_cut(job: _Pending, *, inputs: SurveyInputs, step: SurveyStep) -> Non
     """Log which request was too long, and which pages are asked about instead."""
 
     first, last = job._pages()
-    label = PdfRange._label(first=first, last=last)
+    label = PdfRange.range_label(first=first, last=last)
     whole = _bounds(first=first, inputs=inputs, last=last) is None
     if whole and job.part is None:
         about = "survey's request with the whole PDF"
@@ -1647,17 +1650,17 @@ def _review_size(
     *,
     answer: SurveyAnswer,
     config: Config,
-    job: _Job,
+    job: Job,
     page_count: int,
     request: SurveyRequest,
-) -> _SurveyRequestSize:
+) -> SurveyRequestSize:
     """Measure a known proposal with the checks included in the review."""
 
-    prompts = request._review(
+    prompts = request.review(
         answer=answer, instructions=config.advanced.survey.instructions
     )
-    return _SurveyRequestSize(
-        _job=job,
+    return SurveyRequestSize(
+        job=job,
         page_count=page_count,
         prompt_chars=None,
         verifier_chars=_length(prompts=prompts, schema=SurveyVerdict),
@@ -1667,7 +1670,7 @@ def _review_size(
 def _save_survey(
     survey: PdfSurvey,
     *,
-    completed: MutableMapping[_RequestInputs, _Completed],
+    completed: MutableMapping[RequestInputs, CompletedRequest],
     folder: OutputFolder,
     plan: _SurveyPlan,
 ) -> None:
@@ -1681,11 +1684,12 @@ def _save_survey(
             completed=completed,
             origin=folder.origin(SURVEY_FILE_NAME, key=survey.fingerprint),
             previous=[] if source is None else source.saved.requests,
-            visibility_sha256=_visibility_sha256(),
+            visibility_sha256=visibility_sha256(),
         ),
     )
     if folder.can_share(SURVEY_FILE_NAME):
         facts = current_facts(folder, shared=True)
+        # The main folder can hold other facts, and its survey must match them.
         if facts is not None and facts_digest(facts) == basis.links[FACTS_FILE_NAME]:
             folder.save(SURVEY_FILE_NAME, basis, data=survey, shared=True)
     folder.save(SURVEY_FILE_NAME, basis, data=survey)
@@ -1781,7 +1785,7 @@ def _uncovered(
     return runs
 
 
-def _units(*, records: Sequence[_Review | None], survey: PdfSurvey) -> list[_Unit]:
+def _units(*, records: Sequence[ReviewRecord | None], survey: PdfSurvey) -> list[_Unit]:
     """Keep each original with exactly its ordered review ranges."""
 
     units = []
@@ -1819,7 +1823,7 @@ def _units(*, records: Sequence[_Review | None], survey: PdfSurvey) -> list[_Uni
                 last=original.last_page_index,
                 original=original,
                 parts=parts,
-                proof=producer if isinstance(producer, _Producer) else None,
+                proof=producer if isinstance(producer, ProducerRecord) else None,
             )
         )
     return units
@@ -2010,7 +2014,7 @@ def current_survey(facts: PdfFacts, *, folder: OutputFolder) -> PdfSurvey | None
 
     saved = prove_requests(
         folder.saved(SURVEY_FILE_NAME, model_type=PdfSurvey),
-        visibility_sha256=_visibility_sha256(),
+        visibility_sha256=visibility_sha256(),
     )
     if saved is None or not folder.holds(
         SURVEY_FILE_NAME, _basis(facts=facts, survey=saved.file)
@@ -2048,7 +2052,7 @@ def plan_survey(
     selected = None
     for shared in [False] if folder.folder == folder.root else [False, True]:
         saved = folder.saved(SURVEY_FILE_NAME, model_type=PdfSurvey, shared=shared)
-        found = prove_requests(saved, visibility_sha256=_visibility_sha256())
+        found = prove_requests(saved, visibility_sha256=visibility_sha256())
         if saved is None or found is None:
             if not quiet and folder.damaged(SURVEY_FILE_NAME, shared=shared):
                 warn(
@@ -2184,7 +2188,7 @@ async def run_survey(  # noqa: PLR0913 - selected inputs and live request resour
     _save_survey(survey, completed=model.completed, folder=folder, plan=plan)
     logger.info(
         "Survey finished: {description}; {outcome}; cost {cost}. Saved to {path}",
-        cost=model._progress(),
+        cost=model.progress(),
         description=_describe(survey),
         outcome=_survey_outcome(survey),
         path=folder.folder / SURVEY_FILE_NAME,
@@ -2224,7 +2228,7 @@ def survey_fingerprint(inputs: SurveyInputs) -> str:
         | {"schema_version": SURVEY_SCHEMA_VERSION},
         prompt=inputs.prompt_sha256,
         transport=True,
-        visibility_sha256=_visibility_sha256(),
+        visibility_sha256=visibility_sha256(),
     )
 
 

@@ -50,11 +50,11 @@ from loguru import logger
 # Package Library
 from pydelity.assembling.assembly import (
     DOCUMENT_FILE_NAME,
-    _held_key,
-    _source_document,
     document_basis,
+    held_key,
+    source_document,
 )
-from pydelity.assembling.chains import _count, map_texts, unit_texts
+from pydelity.assembling.chains import counted, map_texts, unit_texts
 from pydelity.assembling.llm import StepModel
 from pydelity.assembling.prompts import (
     PLAIN_BATCH_CHARS,
@@ -75,9 +75,9 @@ from pydelity.assembling.schemas import (
     TranslationRecord,
     TranslationSettings,
     Unit,
-    _verifier_outcome,
+    verifier_outcome,
 )
-from pydelity.assembling.validators import _blank_replacement
+from pydelity.assembling.validators import blank_replacement
 from pydelity.assembling.wording import (
     CheckedBatch,
     FoundWording,
@@ -112,7 +112,7 @@ from pydelity.translating.schemas import (
     TranslationAnswerFile,
     TranslationBatchInputs,
 )
-from pydelity.utils.coroutines import _run_each
+from pydelity.utils.coroutines import run_each
 from pydelity.utils.fingerprints import prompt_hash
 from pydelity.utils.pdf import request_fingerprint
 
@@ -257,7 +257,7 @@ class _Translator:
         def change(text: Text) -> Text:
             """Give one text its translation and the translation's plain version."""
 
-            previous = None if held is None else held.get(_held_key(text))
+            previous = None if held is None else held.get(held_key(text))
             if held is not None and previous is None:
                 return text
             translation = _translation(
@@ -309,7 +309,7 @@ class _Translator:
         found = {}
         plain = {}
         for text in _texts(document):
-            if held is not None and _held_key(text) not in held:
+            if held is not None and held_key(text) not in held:
                 continue
             key = text_key(text, base=self._base, step="translation")
             if key in self.found:
@@ -361,7 +361,7 @@ async def _answered[FileT: (PlainAnswerFile, TranslationAnswerFile)](
 
         return await planned.answer(model=model, verify=config.verify_translation)
 
-    found = await _run_each(answer, items=batches, limit=model.concurrent_requests)
+    found = await run_each(answer, items=batches, limit=model.concurrent_requests)
     return {checked.file.fingerprint: checked for checked in found}
 
 
@@ -448,11 +448,11 @@ def _build(
             "{plain} with a plain version, {missed} without a translation",
             copied=selected.copied,
             language=translate_to,
-            missed=_count(sum(text.translation is None for text in every), "text"),
-            plain=_count(
+            missed=counted(sum(text.translation is None for text in every), "text"),
+            plain=counted(
                 sum(text.translation_plain is not None for text in every), "text"
             ),
-            translated=_count(
+            translated=counted(
                 sum(text.translation is not None for text in every), "text"
             ),
         )
@@ -672,7 +672,7 @@ def _held_texts(
             text.translation_styles
         ):
             continue
-        held[_held_key(text)] = text.model_copy(
+        held[held_key(text)] = text.model_copy(
             update={"translation_styles": list(target.runs)}
         )
     return held
@@ -783,15 +783,15 @@ def _log_requests(
     if new:
         logger.info(
             "Translation: {texts} {missing}; asking the model in {batches}",
-            batches=_count(len(new), "request"),
+            batches=counted(len(new), "request"),
             missing=missing,
-            texts=_count(sum(len(batch.batch.texts) for batch in new), noun),
+            texts=counted(sum(len(batch.batch.texts) for batch in new), noun),
         )
     reviews = len(planned) - len(new)
     if reviews:
         logger.info(
             "Translation: {answers} for the verifier to review",
-            answers=_count(reviews, "saved answer"),
+            answers=counted(reviews, "saved answer"),
         )
 
 
@@ -944,7 +944,7 @@ def _record(
         kind=answer.kind,
         page_index=None,
         target=None,
-        verification=_verifier_outcome(answer.verification),
+        verification=verifier_outcome(answer.verification),
     )._without_texts(
         {text.id for text in answer.inputs.texts if text.key not in holders}
     )
@@ -1156,7 +1156,7 @@ async def _translate(
         ),
     )
     plan.plan_writes(model.model.folder)
-    await model.model._plan(
+    await model.model.plan(
         estimate=plan.estimate(config),
         reason="Plain text after translation and any corrections",
     )
@@ -1167,7 +1167,7 @@ def _translated_key(*, base: PlainInputs, source: Text, target: Text) -> str:
     """Bind a translated plain version to both its source and its styled target."""
 
     return prompt_hash(
-        _held_key(source),
+        held_key(source),
         text_key(target, base=base, step="translation"),
         target.language,
     )
@@ -1263,7 +1263,7 @@ def _translation_values(
     sent = {text.id: text.text for text in file.inputs.texts}
     given: dict[str, tuple[str, list[StylePiece] | None]] = {}
     for text in file.kept.texts:
-        if text.id in sent and not _blank_replacement(
+        if text.id in sent and not blank_replacement(
             plain=False, source=sent[text.id], value=text.translation
         ):
             given.setdefault(text.id, (text.translation, text.translation_styles))
@@ -1420,7 +1420,7 @@ def _wording(  # noqa: PLR0913 - checked evidence and selection
 ) -> _Wording:
     """Apply checked answers to current units for planning, writing and load."""
 
-    source = _source_document(document)
+    source = source_document(document)
     texts = _translator(
         base=base,
         document=previous if previous is not None else document,
@@ -1433,7 +1433,7 @@ def _wording(  # noqa: PLR0913 - checked evidence and selection
     held = None
     if previous is not None:
         eligible = _held_texts(previous, found=texts.found)
-        sources = {_held_key(text) for text in _texts(source)}
+        sources = {held_key(text) for text in _texts(source)}
         held = {key: value for key, value in eligible.items() if key in sources}
     if verify:
         # An outstanding review can change the selected target before a pause.
@@ -1628,7 +1628,7 @@ def current_translations(
     record = previous.translation
     active = config.translate_to is not None
     if active and config.translate_to != record.language:
-        return _source_document(document)
+        return source_document(document)
     inputs = _translation_inputs(document, config=config) if active else record.inputs
     translations, plain = _saved_answers(
         active=active, config=config, document=previous, folder=folder, quiet=True
@@ -1652,7 +1652,7 @@ def current_translations(
             records=selected.records,
             step="translation",
         )
-    source = _source_document(document)
+    source = source_document(document)
     issues = [*source.issues, *selected.issues]
     if (
         document.translation == record
@@ -1705,7 +1705,7 @@ def is_current_translation(document: DocumentFile, *, folder: OutputFolder) -> b
     """
 
     record = document.translation
-    source = _source_document(document)
+    source = source_document(document)
     if record is None:
         return document == source
     inputs = record.inputs
@@ -1955,7 +1955,7 @@ async def translate_document(
     if plan.asks_model:
         if model is None:
             raise RuntimeError("translation needs a model for the requests it plans")
-        await model.model._plan()
+        await model.model.plan()
         if config.overwrite:
             for name in folder.clear_answers(TRANSLATION_FOLDER_NAME):
                 logger.debug("Removed {path}, for overwrite", path=folder.folder / name)
@@ -1989,7 +1989,7 @@ async def translate_document(
         plain_asked=sum(
             len(planned.batch.texts) for planned in batches if planned.saved is None
         ),
-        reviewed=0 if model is None else model.model._reviews(),
+        reviewed=0 if model is None else model.model.reviews(),
         translations_asked=sum(
             len(planned.batch.texts)
             for planned in plan.translation_batches

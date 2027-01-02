@@ -56,28 +56,6 @@ TEXT_FLAGS = (
 )
 
 
-@dataclass(frozen=True, kw_only=True)
-class _PdfEvidence:
-    """Identify an actual PDF attachment independently of its upload handle."""
-
-    compatibility: str
-    pdf_sha256: str
-    transport: "PdfTransport"
-
-    def _matches(self, *, bounds: tuple[int, int] | None, source_sha256: str) -> bool:
-        """Compare the recorded bytes and today's inputs without another cut."""
-
-        try:
-            return self == _pdf_evidence(
-                bounds=bounds,
-                pdf_sha256=self.pdf_sha256,
-                source_sha256=source_sha256,
-                transport=self.transport,
-            )
-        except ValueError:
-            return False
-
-
 class _QuietPdfMessages(ContextDecorator):
     """Keep document data in MuPDF messages out of the application's output."""
 
@@ -109,93 +87,7 @@ class _QuietPdfMessages(ContextDecorator):
                 pymupdf.TOOLS.mupdf_display_warnings(self._warnings)
 
 
-_quiet_pdf_messages = _QuietPdfMessages()
-
-
-@dataclass(frozen=True)
-class _Snapshot:
-    """Keep a call's immutable PDF bytes separate from its output metadata."""
-
-    data: bytes = field(repr=False)
-    path: Path
-    sha256: str = field(init=False)
-    snapshot_sha256: str = field(init=False)
-
-    def __post_init__(self) -> None:
-        """Derive the digest from the buffer that the workers will open."""
-
-        if not isinstance(self.data, bytes):
-            raise PdfError("The PDF needs an immutable buffer.")._for_display()
-        object.__setattr__(self, "sha256", hashlib.sha256(self.data).hexdigest())
-        object.__setattr__(self, "snapshot_sha256", _snapshot_sha256(self.sha256))
-
-    def _check_document(self, document: pymupdf.Document) -> None:
-        """Require a handle over the same immutable bytes.
-
-        Drawing a form field marks the open PDF as changed, because MuPDF makes the
-        appearance the file leaves out. The bytes and later drawings stay the same.
-        """
-
-        if document.stream is not self.data:
-            raise PdfError("The open PDF differs from the snapshot.")._for_display()
-
-    def _checked_bytes(self, pdf: "PdfInfo") -> bytes:
-        """Select the retained bytes by identity. Each send checks its payload."""
-
-        if (
-            self.sha256 != pdf.sha256
-            or len(self.data) != pdf.bytes
-            or self.snapshot_sha256 != _snapshot_sha256(pdf.sha256)
-        ):
-            raise PdfError(
-                "The attachment does not match the opened PDF."
-            )._for_display()
-        return self.data
-
-    def _identity(self, document: pymupdf.Document) -> "PdfInfo":
-        """Measure the opened document on the thread that owns it.
-
-        Parameters
-        ----------
-        document
-            A handle just opened over these bytes.
-
-        Returns
-        -------
-        PdfInfo
-            The identity used for permission, planning and publication.
-        """
-
-        self._check_document(document)
-        if document.is_dirty:
-            raise PdfError("The open PDF differs from the snapshot.")._for_display()
-        return PdfInfo(
-            bytes=len(self.data),
-            page_count=_count_pages(document=document, path=self.path),
-            path=self.path,
-            sha256=self.sha256,
-        )
-
-    def _open(self) -> pymupdf.Document:
-        """Open a separate handle over these bytes.
-
-        Returns
-        -------
-        pymupdf.Document
-            A document to close on the same thread.
-
-        Raises
-        ------
-        PdfError
-            If the bytes cannot be opened as a PDF.
-        """
-
-        try:
-            return pymupdf.open(filetype="pdf", stream=self.data)
-        except (pymupdf.FileDataError, pymupdf.FileNotFoundError):
-            raise PdfError(
-                f"{self.path}: cannot be opened as a PDF"
-            )._for_display() from None
+quiet_pdf_messages = _QuietPdfMessages()
 
 
 def _attachment_sha256(
@@ -276,81 +168,6 @@ def _count_pages(document: pymupdf.Document, *, path: Path) -> int:
     return count
 
 
-def _pdf_evidence(
-    *,
-    bounds: tuple[int, int] | None,
-    pdf_sha256: str,
-    source_sha256: str,
-    transport: "PdfTransport",
-) -> _PdfEvidence:
-    """Record the delivery method and attachment observed in a prepared request."""
-
-    if transport not in ("upload", "request"):
-        raise ValueError("Unknown PDF transport.")
-    digest = _attachment_sha256(
-        bounds=bounds, pdf_sha256=pdf_sha256, source_sha256=source_sha256
-    )
-    return _PdfEvidence(
-        compatibility=fingerprint([transport, digest]),
-        pdf_sha256=pdf_sha256,
-        transport=transport,
-    )
-
-
-def _read_snapshot(path: Path) -> _Snapshot:
-    """Read a PDF once without taking its size from a separate stat.
-
-    Parameters
-    ----------
-    path
-        The file to read.
-
-    Returns
-    -------
-    _Snapshot
-        The bytes and their digest.
-
-    Raises
-    ------
-    PdfError
-        If the input is missing, unreadable, empty or not a regular file.
-    """
-
-    try:
-        if not S_ISREG(path.stat().st_mode):
-            raise PdfError(f"{path}: not a file")._for_display()
-        data = path.read_bytes()
-    except FileNotFoundError:
-        raise PdfError(f"{path}: no such file")._for_display() from None
-    except OSError:
-        raise PdfError(f"{path}: cannot be read")._for_display() from None
-    if not data:
-        raise PdfError(f"{path}: the file is empty")._for_display()
-    return _Snapshot(data=data, path=path)
-
-
-def _snapshot_sha256(pdf_sha256: str) -> str:
-    """Bind a saved input to both the PDF and its acquisition rule.
-
-    Parameters
-    ----------
-    pdf_sha256
-        The digest of the bytes used for the call.
-
-    Returns
-    -------
-    str
-        The proof used by writers and by inspection without opening the PDF.
-    """
-
-    return fingerprint(
-        {
-            "snapshot_version": SNAPSHOT_VERSION,
-            "pdf_sha256": pdf_sha256,
-        }
-    )
-
-
 def _transport_sha256(pdf_sha256: str) -> str:
     """Identify PDF requests built from the captured bytes.
 
@@ -368,9 +185,31 @@ def _transport_sha256(pdf_sha256: str) -> str:
     return fingerprint(
         {
             "transport_version": PDF_TRANSPORT_VERSION,
-            "snapshot_sha256": _snapshot_sha256(pdf_sha256),
+            "snapshot_sha256": snapshot_digest(pdf_sha256),
         }
     )
+
+
+@dataclass(frozen=True, kw_only=True)
+class PdfEvidence:
+    """Identify an actual PDF attachment independently of its upload handle."""
+
+    compatibility: str
+    pdf_sha256: str
+    transport: "PdfTransport"
+
+    def _matches(self, *, bounds: tuple[int, int] | None, source_sha256: str) -> bool:
+        """Compare the recorded bytes and today's inputs without another cut."""
+
+        try:
+            return self == pdf_evidence(
+                bounds=bounds,
+                pdf_sha256=self.pdf_sha256,
+                source_sha256=source_sha256,
+                transport=self.transport,
+            )
+        except ValueError:
+            return False
 
 
 @dataclass(frozen=True)
@@ -403,6 +242,92 @@ class PdfInfo:
 
 
 @dataclass(frozen=True)
+class PdfSnapshot:
+    """Keep a call's immutable PDF bytes separate from its output metadata."""
+
+    data: bytes = field(repr=False)
+    path: Path
+    sha256: str = field(init=False)
+    snapshot_sha256: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        """Derive the digest from the buffer that the workers will open."""
+
+        if not isinstance(self.data, bytes):
+            raise PdfError("The PDF needs an immutable buffer.")._for_display()
+        object.__setattr__(self, "sha256", hashlib.sha256(self.data).hexdigest())
+        object.__setattr__(self, "snapshot_sha256", snapshot_digest(self.sha256))
+
+    def check_document(self, document: pymupdf.Document) -> None:
+        """Require a handle over the same immutable bytes.
+
+        Drawing a form field marks the open PDF as changed, because MuPDF makes the
+        appearance the file leaves out. The bytes and later drawings stay the same.
+        """
+
+        if document.stream is not self.data:
+            raise PdfError("The open PDF differs from the snapshot.")._for_display()
+
+    def checked_bytes(self, pdf: "PdfInfo") -> bytes:
+        """Select the retained bytes by identity. Each send checks its payload."""
+
+        if (
+            self.sha256 != pdf.sha256
+            or len(self.data) != pdf.bytes
+            or self.snapshot_sha256 != snapshot_digest(pdf.sha256)
+        ):
+            raise PdfError(
+                "The attachment does not match the opened PDF."
+            )._for_display()
+        return self.data
+
+    def identity(self, document: pymupdf.Document) -> "PdfInfo":
+        """Measure the opened document on the thread that owns it.
+
+        Parameters
+        ----------
+        document
+            A handle just opened over these bytes.
+
+        Returns
+        -------
+        PdfInfo
+            The identity used for permission, planning and publication.
+        """
+
+        self.check_document(document)
+        if document.is_dirty:
+            raise PdfError("The open PDF differs from the snapshot.")._for_display()
+        return PdfInfo(
+            bytes=len(self.data),
+            page_count=_count_pages(document=document, path=self.path),
+            path=self.path,
+            sha256=self.sha256,
+        )
+
+    def open(self) -> pymupdf.Document:
+        """Open a separate handle over these bytes.
+
+        Returns
+        -------
+        pymupdf.Document
+            A document to close on the same thread.
+
+        Raises
+        ------
+        PdfError
+            If the bytes cannot be opened as a PDF.
+        """
+
+        try:
+            return pymupdf.open(filetype="pdf", stream=self.data)
+        except pymupdf.FileDataError:
+            raise PdfError(
+                f"{self.path}: cannot be opened as a PDF"
+            )._for_display() from None
+
+
+@dataclass(frozen=True)
 class PdfRange:
     """Consecutive pages of a PDF held in memory for the survey.
 
@@ -420,13 +345,13 @@ class PdfRange:
     """
 
     _attachment_sha256: str = field(repr=False)
-    _snapshot: _Snapshot = field(repr=False)
+    _snapshot: PdfSnapshot = field(repr=False)
     first: int
     last: int
     pdf: PdfInfo
     source: PdfInfo
 
-    def _checked_bytes(self) -> bytes:
+    def checked_bytes(self) -> bytes:
         """Recheck the retained cut and its origin before using its bytes."""
 
         digest = _attachment_sha256(
@@ -442,15 +367,7 @@ class PdfRange:
             raise PdfError(
                 "The attachment does not match the page range."
             )._for_display()
-        return self._snapshot._checked_bytes(self.pdf)
-
-    @staticmethod
-    def _label(*, first: int, last: int) -> str:
-        """Name the pages consistently before and after cutting the PDF."""
-
-        if first == last:
-            return f"page {first + 1} (index {first})"
-        return f"pages {first + 1} to {last + 1} (indexes {first} to {last})"
+        return self._snapshot.checked_bytes(self.pdf)
 
     @property
     def label(self) -> str:
@@ -463,7 +380,15 @@ class PdfRange:
             single page.
         """
 
-        return self._label(first=self.first, last=self.last)
+        return self.range_label(first=self.first, last=self.last)
+
+    @staticmethod
+    def range_label(*, first: int, last: int) -> str:
+        """Name the pages consistently before and after cutting the PDF."""
+
+        if first == last:
+            return f"page {first + 1} (index {first})"
+        return f"pages {first + 1} to {last + 1} (indexes {first} to {last})"
 
 
 def cut_pages(
@@ -471,7 +396,7 @@ def cut_pages(
     *,
     first: int,
     last: int,
-    snapshot: _Snapshot,
+    snapshot: PdfSnapshot,
     source: PdfInfo,
 ) -> PdfRange:
     """Cut a PDF attachment on the source document's worker thread.
@@ -516,8 +441,8 @@ def cut_pages(
         pages.pdf.page_count  # 3
     """
 
-    snapshot._check_document(document)
-    data = snapshot._checked_bytes(source)
+    snapshot.check_document(document)
+    data = snapshot.checked_bytes(source)
     if (
         type(first) is not int
         or type(last) is not int
@@ -533,12 +458,12 @@ def cut_pages(
     # own handle so the worker can verify the original again for later ranges.
     with pymupdf.open(filetype="pdf", stream=data) as reader, pymupdf.open() as part:
         part.insert_pdf(docsrc=reader, from_page=first, to_page=last)
-        cut = _Snapshot(
+        cut = PdfSnapshot(
             data=part.tobytes(deflate=_DEFLATE, garbage=_GARBAGE), path=Path(name)
         )
     # Measure the attachment from the serialized bytes the provider will get.
-    with cut._open() as attachment:
-        pdf = cut._identity(attachment)
+    with cut.open() as attachment:
+        pdf = cut.identity(attachment)
     return PdfRange(
         _attachment_sha256=_attachment_sha256(
             bounds=(first, last), pdf_sha256=pdf.sha256, source_sha256=source.sha256
@@ -551,7 +476,7 @@ def cut_pages(
     )
 
 
-@_quiet_pdf_messages
+@quiet_pdf_messages
 def open_pdf(path: Path) -> PdfInfo:
     """Open a PDF and return its size, page count and SHA-256.
 
@@ -581,9 +506,85 @@ def open_pdf(path: Path) -> PdfInfo:
     (42, '9f86d081884c')
     """
 
-    snapshot = _read_snapshot(path)
-    with snapshot._open() as document:
-        return snapshot._identity(document)
+    snapshot = read_snapshot(path)
+    with snapshot.open() as document:
+        return snapshot.identity(document)
+
+
+def pdf_evidence(
+    *,
+    bounds: tuple[int, int] | None,
+    pdf_sha256: str,
+    source_sha256: str,
+    transport: "PdfTransport",
+) -> PdfEvidence:
+    """Describe the PDF that a request attached.
+
+    Parameters
+    ----------
+    bounds
+        The first and last page index, when only a range was attached.
+    pdf_sha256
+        The digest of the attached bytes.
+    source_sha256
+        The digest of the whole PDF.
+    transport
+        Whether the PDF was uploaded or sent in the request.
+
+    Returns
+    -------
+    PdfEvidence
+        The PDF's digest and how it was sent.
+
+    Raises
+    ------
+    ValueError
+        If the delivery method is unknown.
+    """
+
+    if transport not in ("upload", "request"):
+        raise ValueError("Unknown PDF transport.")
+    digest = _attachment_sha256(
+        bounds=bounds, pdf_sha256=pdf_sha256, source_sha256=source_sha256
+    )
+    return PdfEvidence(
+        compatibility=fingerprint([transport, digest]),
+        pdf_sha256=pdf_sha256,
+        transport=transport,
+    )
+
+
+def read_snapshot(path: Path) -> PdfSnapshot:
+    """Read a PDF once without taking its size from a separate stat.
+
+    Parameters
+    ----------
+    path
+        The file to read.
+
+    Returns
+    -------
+    PdfSnapshot
+        The bytes and their digest.
+
+    Raises
+    ------
+    PdfError
+        If the input is missing, unreadable, empty or not a regular file.
+    """
+
+    try:
+        # Reading a named pipe could wait forever.
+        if not S_ISREG(path.stat().st_mode):
+            raise PdfError(f"{path}: not a file")._for_display()
+        data = path.read_bytes()
+    except FileNotFoundError:
+        raise PdfError(f"{path}: no such file")._for_display() from None
+    except OSError:
+        raise PdfError(f"{path}: cannot be read")._for_display() from None
+    if not data:
+        raise PdfError(f"{path}: the file is empty")._for_display()
+    return PdfSnapshot(data=data, path=path)
 
 
 def request_fingerprint(
@@ -622,7 +623,29 @@ def request_fingerprint(
             "prompt_sha256": key,
             "snapshot_sha256": _transport_sha256(pdf_sha256)
             if transport
-            else _snapshot_sha256(pdf_sha256),
+            else snapshot_digest(pdf_sha256),
             "visibility_sha256": visibility_sha256,
+        }
+    )
+
+
+def snapshot_digest(pdf_sha256: str) -> str:
+    """Bind a saved input to both the PDF and its acquisition rule.
+
+    Parameters
+    ----------
+    pdf_sha256
+        The digest of the bytes used for the call.
+
+    Returns
+    -------
+    str
+        The proof used by writers and by inspection without opening the PDF.
+    """
+
+    return fingerprint(
+        {
+            "snapshot_version": SNAPSHOT_VERSION,
+            "pdf_sha256": pdf_sha256,
         }
     )

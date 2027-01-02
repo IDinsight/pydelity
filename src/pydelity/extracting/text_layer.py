@@ -58,8 +58,8 @@ from pydelity.surveying.probe import line_boxes
 from pydelity.utils.text import normalize_line
 from pydelity.utils.visibility import (
     PageMeasurements,
-    _visible_graphics,
     visible_blocks,
+    visible_graphics,
 )
 
 # The share of a page's area a filled shape must cover to be taken as the page's
@@ -376,7 +376,7 @@ def _graphics(
 
     # Drawings carry a paint sequence number. Images have only a placement,
     # so count the displayed operations at that position.
-    controls, paint = _visible_graphics(page, kept=kept)
+    controls, paint = visible_graphics(page, kept=kept)
     placements = set(images)
     return [
         rect

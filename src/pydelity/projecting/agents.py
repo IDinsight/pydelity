@@ -32,7 +32,7 @@ from pydantic import JsonValue
 from pydantic_ai import Agent, ModelRetry, RunContext
 
 # Package Library
-from pydelity.projecting.decoding import ProjectionOutput, _RejectedVerdict
+from pydelity.projecting.decoding import ProjectionOutput, RejectedVerdict
 from pydelity.projecting.places import Window
 from pydelity.projecting.schemas import (
     ProjectionAgent,
@@ -41,7 +41,7 @@ from pydelity.projecting.schemas import (
     WindowVerifierVerdict,
 )
 from pydelity.projecting.validators import retry_message
-from pydelity.providers.factory import _agent
+from pydelity.providers.factory import create_agent
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.review import CheckFailure, ProjectionCheckName
 from pydelity.utils.check_retries import RetryRule, failure_groups
@@ -125,7 +125,7 @@ def create_projector_agent(  # noqa: PLR0913 - the request's parts and checks
         The agent, to be run once.
     """
 
-    created: Agent[None, WindowAnswer] = _agent(
+    created: Agent[None, WindowAnswer] = create_agent(
         capabilities=[ProjectionOutput(model=model)],
         check_retries=check_retries,
         instructions=instructions,
@@ -182,7 +182,7 @@ def create_verifier_agent(  # noqa: PLR0913 - the request's parts and checks
     model: LedgerModel,
     retry_rule: RetryRule[ProjectionCheckName],
     sent_back: list[SentBackAnswer],
-) -> Agent[None, WindowVerifierVerdict | _RejectedVerdict]:
+) -> Agent[None, WindowVerifierVerdict | RejectedVerdict]:
     """Create the agent that reviews a window's answer.
 
     Parameters
@@ -206,14 +206,14 @@ def create_verifier_agent(  # noqa: PLR0913 - the request's parts and checks
 
     Returns
     -------
-    Agent[None, WindowVerifierVerdict | _RejectedVerdict]
+    Agent[None, WindowVerifierVerdict | RejectedVerdict]
         The agent, to be run once.
     """
 
     # The decoder can reject a correction without adding a rejection to the schema.
     created = cast(
-        Agent[None, WindowVerifierVerdict | _RejectedVerdict],
-        _agent(
+        Agent[None, WindowVerifierVerdict | RejectedVerdict],
+        create_agent(
             capabilities=[ProjectionOutput(model=model, verifier=True)],
             check_retries=check_retries,
             instructions=instructions,
@@ -225,8 +225,8 @@ def create_verifier_agent(  # noqa: PLR0913 - the request's parts and checks
 
     @created.output_validator
     def check_verdict(
-        run: RunContext[None], verdict: WindowVerifierVerdict | _RejectedVerdict
-    ) -> WindowVerifierVerdict | _RejectedVerdict:
+        run: RunContext[None], verdict: WindowVerifierVerdict | RejectedVerdict
+    ) -> WindowVerifierVerdict | RejectedVerdict:
         """Check a verdict's correction and send it back if the retry rule says so.
 
         Parameters
@@ -238,7 +238,7 @@ def create_verifier_agent(  # noqa: PLR0913 - the request's parts and checks
 
         Returns
         -------
-        WindowVerifierVerdict | _RejectedVerdict
+        WindowVerifierVerdict | RejectedVerdict
             The verdict, when it has no correction, its correction passes every
             check, or no retries are left.
 
@@ -249,7 +249,7 @@ def create_verifier_agent(  # noqa: PLR0913 - the request's parts and checks
         """
 
         failures: Mapping[ProjectionCheckName, list[CheckFailure]]
-        if isinstance(verdict, _RejectedVerdict):
+        if isinstance(verdict, RejectedVerdict):
             failures = {"shape": [verdict.problem.failure(kept=False)]}
         elif verdict.corrected is None:
             logger.info(

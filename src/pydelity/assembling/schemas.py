@@ -46,7 +46,7 @@ from typing import ClassVar, Literal, Protocol, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # Package Library
-from pydelity.costs.schemas import _BatchTarget, _ChainTarget
+from pydelity.costs.schemas import BatchTarget, ChainTarget
 from pydelity.extracting.schemas import (
     ContainerStatus,
     FieldItemType,
@@ -64,12 +64,11 @@ from pydelity.review import (
 from pydelity.styles import Hidden, StylePiece, StyleRun, described
 from pydelity.surveying.schemas import Bookmark, ItemKind, ItemRole, Profile
 from pydelity.utils.fingerprints import (
-    _Evidence,
-    _Origin,
-    _Outcome,
-    _RequestInputs,
-    _SavedAnswer,
-    _SavedInputs,
+    FileOrigin,
+    RecordedOutcome,
+    RequestEvidence,
+    RequestInputs,
+    SavedInputs,
     prompt_hash,
 )
 from pydelity.verifying.schemas import BreakCheckResult, BreakPage, BreakVerdict
@@ -99,36 +98,7 @@ type LeftOutReason = Literal["repeated_item", "repeated_header_row", "repeat_cel
 type Separator = Literal["space", "no_space", "newline"]
 
 
-class _CorrectionProblem(BaseModel):
-    """Describe an unreadable correction without retaining its keys or values."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    location: str = Field(
-        pattern=r"^corrected(?:\.value)?(?:, (?:field|item) [1-9]\d*)*$"
-    )
-    reason: Literal[
-        "a field name is repeated",
-        "a fraction loses precision",
-        "a number exceeds the finite range",
-        "a number is not finite",
-        "an integer exceeds the supported size",
-        "the correction cannot be saved and read unchanged",
-    ]
-
-    def failure(self, *, kept: bool) -> CheckFailure:
-        """Describe the strict failure on a retry or the final review."""
-
-        return CheckFailure(
-            details=self.model_dump(),
-            left_because="retries_ran_out" if kept else None,
-            message=f"shape: {self.reason} at {self.location}.",
-            page_index=None,
-            strict=True,
-        )
-
-
-class _DocumentInputs(_SavedInputs, Protocol):
+class _DocumentInputs(SavedInputs, Protocol):
     """The inputs of a request that sends the PDF or the document's text."""
 
     @property
@@ -146,61 +116,36 @@ class _Output(BaseModel):
     model_config = ConfigDict(use_attribute_docstrings=True)
 
 
-class _WordingInputs(_SavedInputs, Protocol):
+class _SavedAnswer[InputsT, ReviewT](Protocol):
+    """The fields that every answer file keeps from its producer and reviewer."""
+
+    @property
+    def answer(self) -> BaseModel:
+        """The answer before review."""
+
+    @property
+    def attempts(self) -> int:
+        """How many answers the producer gave."""
+
+    @property
+    def inputs(self) -> InputsT:
+        """What the answer depends on."""
+
+    @property
+    def kind(self) -> str:
+        """What the answer is about."""
+
+    @property
+    def verification(self) -> ReviewT | None:
+        """The saved review, if there is one."""
+
+
+class _WordingInputs(SavedInputs, Protocol):
     """The inputs of a request about a numbered batch of texts."""
 
     @property
     def texts(self) -> "list[PlainSent]":
         """The texts sent, in order."""
-
-
-def _document_outcomes(
-    file: "_SavedAnswer[_DocumentInputs, PdfAnswerVerification]",
-    *,
-    agent: str,
-    origin: _Origin,
-    step: str,
-) -> list[_Outcome]:
-    """List an answer about the PDF or its text, and then its review."""
-
-    inputs, review = file.inputs, file.verification
-
-    def sent(evidence: _Evidence, request: _RequestInputs) -> bool:
-        """Require the form of the document that this agent's record names."""
-
-        named = inputs.pdf_sha256
-        if request.agent == "verifier" and review is not None:
-            named = review.pdf_sha256
-        return (
-            evidence._whole
-            and evidence.streamed
-            and evidence.pdf_sha256 == named
-            and named in (None, origin.pdf_sha256)
-        )
-
-    original = _Outcome(
-        accepts=sent,
-        answer=file.answer,
-        attempts=file.attempts,
-        context=inputs,
-        inputs=origin._request(agent=agent, inputs=inputs, step=step),
-        key=origin.fingerprint,
-        name=origin.name,
-    )
-    # The same proposal may survive a new producer request. The reviewer
-    # sees its own form of the document and the current findings.
-    return [
-        original,
-        *(
-            replace(
-                item,
-                context=inputs.prompt_version,
-                key=None,
-                name=f"{step}/{file.kind}",
-            )
-            for item in original._reviews(review)
-        ),
-    ]
 
 
 def _projection_results(data: dict[str, object], *, field: str) -> dict[str, object]:
@@ -238,10 +183,10 @@ def _projection_results(data: dict[str, object], *, field: str) -> dict[str, obj
     }
 
 
-def _sent_chain(evidence: _Evidence, _request: _RequestInputs) -> bool:
+def _sent_chain(evidence: RequestEvidence, _request: RequestInputs) -> bool:
     """Require at least two page images."""
 
-    sections = evidence._sections
+    sections = evidence.sections
     return (
         evidence.streamed
         and sections is not None
@@ -250,94 +195,10 @@ def _sent_chain(evidence: _Evidence, _request: _RequestInputs) -> bool:
     )
 
 
-def _sent_decision(evidence: _Evidence, _request: _RequestInputs) -> bool:
+def _sent_decision(evidence: RequestEvidence, _request: RequestInputs) -> bool:
     """Require the two pages at the break."""
 
-    return evidence.streamed and evidence._sections == ["visible", "visible"]
-
-
-def _verifier_outcome(
-    verification: "AnswerVerification | RejectedCorrection | None",
-) -> "VerifierOutcome | None":
-    """Summarize a review for an output file or the HTML report.
-
-    Parameters
-    ----------
-    verification
-        The review from the answer file, or ``None`` if no verifier ran.
-
-    Returns
-    -------
-    VerifierOutcome | None
-        The review summary, or ``None`` for an unreviewed answer. A rejected
-        correction already contains the summary and its reason and location.
-    """
-
-    if verification is None or isinstance(verification, RejectedCorrection):
-        return verification
-    verdict: AnswerVerdict = verification.verdict
-    return VerifierOutcome(
-        attempts=verification.attempts,
-        correction_applied=verification.correction_applied,
-        correction_failures=verification.correction_failures,
-        passed=verdict.passed,
-        problems=verdict.problems,
-    )
-
-
-def _window_review(data: dict[str, object]) -> dict[str, object]:
-    """Read the same projection review in the window file and its summary."""
-
-    verification = data.get("verification")
-    if not isinstance(verification, dict):
-        return data
-    review = _projection_results(verification, field="correction_failures")
-    # A malformed rejection must not load as an ordinary failed review.
-    if "rejected_correction" in review:
-        return {**data, "verification": RejectedCorrection.model_validate(review)}
-    return {**data, "verification": review}
-
-
-def _wording_outcomes(
-    file: "_SavedAnswer[_WordingInputs, AnswerVerification]",
-    *,
-    agent: str,
-    origin: _Origin,
-) -> list[_Outcome]:
-    """List an answer about a numbered batch of texts, and then its review."""
-
-    inputs = file.inputs
-
-    def sent(evidence: _Evidence, request: _RequestInputs) -> bool:
-        """Require the batch that the request's label names."""
-
-        number, total = evidence.number, evidence.total
-        return (
-            number is not None
-            and total is not None
-            and number <= total
-            and evidence.streamed
-            and evidence.transport is None
-            and not evidence.parts
-            and request.target
-            == _BatchTarget(
-                number=number, texts_sha256=prompt_hash(inputs.texts), total=total
-            ).name
-        )
-
-    original = _Outcome(
-        accepts=sent,
-        answer=file.answer,
-        attempts=file.attempts,
-        context=inputs,
-        inputs=origin._request(
-            agent=agent, inputs=inputs, step=origin.name.partition("/")[0]
-        ),
-        key=origin.fingerprint,
-        name=origin.name,
-        suffix="",
-    )
-    return [original, *original._reviews(file.verification)]
+    return evidence.streamed and evidence.sections == ["visible", "visible"]
 
 
 class AnswerProblem(_Output):
@@ -403,6 +264,35 @@ class AssemblyCheckResult(_Output):
 
     passed: bool
     """Whether the answer passed: ``failures`` is empty."""
+
+
+class CorrectionProblem(BaseModel):
+    """Describe an unreadable correction without retaining its keys or values."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    location: str = Field(
+        pattern=r"^corrected(?:\.value)?(?:, (?:field|item) [1-9]\d*)*$"
+    )
+    reason: Literal[
+        "a field name is repeated",
+        "a fraction loses precision",
+        "a number exceeds the finite range",
+        "a number is not finite",
+        "an integer exceeds the supported size",
+        "the correction cannot be saved and read unchanged",
+    ]
+
+    def failure(self, *, kept: bool) -> CheckFailure:
+        """Describe the strict failure on a retry or the final review."""
+
+        return CheckFailure(
+            details=self.model_dump(),
+            left_because="retries_ran_out" if kept else None,
+            message=f"shape: {self.reason} at {self.location}.",
+            page_index=None,
+            strict=True,
+        )
 
 
 class ProjectionCheckResult(_Output):
@@ -525,7 +415,7 @@ class RejectedCorrection(VerifierOutcome):
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    rejected_correction: _CorrectionProblem
+    rejected_correction: CorrectionProblem
     """The reason and location of the first error in the proposed correction."""
 
     @model_validator(mode="after")
@@ -548,7 +438,7 @@ class RejectedCorrection(VerifierOutcome):
             raise ValueError("Inconsistent rejected correction.")
         return self
 
-    def _submission(self) -> dict[str, object]:
+    def submission(self) -> dict[str, object]:
         """Return the fields read from the response, as the decoder gave them."""
 
         return {"problem": self.rejected_correction, "problems": self.problems}
@@ -649,7 +539,7 @@ class AnswerRecord(_Output):
         if not isinstance(data, dict) or data.get("kind") != "window":
             return data
 
-        return _window_review(_projection_results(data, field="checks"))
+        return window_review(_projection_results(data, field="checks"))
 
 
 class AssemblySettings(_Output):
@@ -1009,7 +899,7 @@ class ChainAnswerFile(_Output):
         ):
             raise ValueError("Incomplete chain windows.")
 
-    def _outcomes(self, origin: _Origin) -> list[_Outcome]:
+    def _outcomes(self, origin: FileOrigin) -> list[RecordedOutcome]:
         """List each window's answer and review, or the whole chain's."""
 
         if self.windows:
@@ -1025,13 +915,13 @@ class ChainAnswerFile(_Output):
         for part, first, last in parts:
             # A later page can change the whole chain's request. Each proven
             # window stays bound to its PDF, permission, unit, pages and prompt.
-            joined = _Outcome(
+            joined = RecordedOutcome(
                 accepts=_sent_chain,
                 answer=part.answer,
                 attempts=part.attempts,
                 context=self.inputs.prompt_version,
                 first=first,
-                inputs=origin._request(
+                inputs=origin.request(
                     agent="joiner",
                     inputs=self.inputs,
                     page_index=first,
@@ -1040,11 +930,11 @@ class ChainAnswerFile(_Output):
                 last=last,
                 name="assembly/chain",
                 # The unit's ID comes from the label planned for this file.
-                suffix=_ChainTarget(
+                suffix=ChainTarget(
                     first=first, last=last if self.windows else None, unit=""
                 ).name,
             )
-            outcomes.extend([joined, *joined._reviews(part.verification)])
+            outcomes.extend([joined, *joined.reviews(part.verification)])
         return outcomes
 
 
@@ -1161,26 +1051,26 @@ class DecisionAnswerFile(_Output):
             return self.answer
         return verification.verdict.corrected or self.answer
 
-    def _outcomes(self, origin: _Origin) -> list[_Outcome]:
+    def _outcomes(self, origin: FileOrigin) -> list[RecordedOutcome]:
         """List the arbiter's answer and then its review."""
 
         first = self.inputs.earlier.page_index
         # The file name binds the prepared arbiter request. The page and
         # break links can change without changing either model's input.
-        decided = _Outcome(
+        decided = RecordedOutcome(
             accepts=_sent_decision,
             answer=self.answer,
             attempts=self.attempts,
             context=self.inputs.prompt_version,
             first=first,
-            inputs=origin._request(
+            inputs=origin.request(
                 agent="arbiter", inputs=self.inputs, page_index=first, step="assembly"
             ),
             key=origin.fingerprint,
             last=self.inputs.later.page_index,
             name=origin.name,
         )
-        return [decided, *decided._reviews(self.verification)]
+        return [decided, *decided.reviews(self.verification)]
 
 
 class DocumentContainer(_Output):
@@ -1391,12 +1281,10 @@ class OutlineAnswerFile(_Output):
             return self.answer
         return verification.verdict.corrected or self.answer
 
-    def _outcomes(self, origin: _Origin) -> list[_Outcome]:
+    def _outcomes(self, origin: FileOrigin) -> list[RecordedOutcome]:
         """List the outliner's answer and then its review."""
 
-        return _document_outcomes(
-            self, agent="outliner", origin=origin, step="assembly"
-        )
+        return document_outcomes(self, agent="outliner", origin=origin, step="assembly")
 
 
 class PlainText(_Output):
@@ -1534,10 +1422,10 @@ class PlainAnswerFile(_Output):
             return self.answer
         return verification.verdict.corrected or self.answer
 
-    def _outcomes(self, origin: _Origin) -> list[_Outcome]:
+    def _outcomes(self, origin: FileOrigin) -> list[RecordedOutcome]:
         """List the simplifier's answer and then its review."""
 
-        return _wording_outcomes(self, agent="simplifier", origin=origin)
+        return wording_outcomes(self, agent="simplifier", origin=origin)
 
 
 class Source(_Output):
@@ -1988,3 +1876,179 @@ class TextOnlyPlainVerifierVerdict(PlainVerifierVerdict):
     corrected: TextOnlyPlainAnswer | None = described(  # ty: ignore[incompatible-mutable-override]
         PlainVerifierVerdict, "corrected"
     )
+
+
+def document_outcomes(
+    file: "_SavedAnswer[_DocumentInputs, PdfAnswerVerification]",
+    *,
+    agent: str,
+    origin: FileOrigin,
+    step: str,
+) -> list[RecordedOutcome]:
+    """List an answer about the PDF or its text, and then its review.
+
+    Parameters
+    ----------
+    file
+        The saved answer file.
+    agent
+        The agent that gave the answer.
+    origin
+        The PDF, recovery setting, name and fingerprint of the file.
+    step
+        The step that asked for the answer.
+
+    Returns
+    -------
+    list[RecordedOutcome]
+        The answer, then its review if the file has one.
+    """
+
+    inputs, review = file.inputs, file.verification
+
+    def sent(evidence: RequestEvidence, request: RequestInputs) -> bool:
+        """Require the form of the document that this agent's record names."""
+
+        named = inputs.pdf_sha256
+        if request.agent == "verifier" and review is not None:
+            named = review.pdf_sha256
+        return (
+            evidence.whole
+            and evidence.streamed
+            and evidence.pdf_sha256 == named
+            and named in (None, origin.pdf_sha256)
+        )
+
+    original = RecordedOutcome(
+        accepts=sent,
+        answer=file.answer,
+        attempts=file.attempts,
+        context=inputs,
+        inputs=origin.request(agent=agent, inputs=inputs, step=step),
+        key=origin.fingerprint,
+        name=origin.name,
+    )
+    # The same proposal may survive a new producer request. The reviewer
+    # sees its own form of the document and the current findings.
+    return [
+        original,
+        *(
+            replace(
+                item,
+                context=inputs.prompt_version,
+                key=None,
+                name=f"{step}/{file.kind}",
+            )
+            for item in original.reviews(review)
+        ),
+    ]
+
+
+def verifier_outcome(
+    verification: "AnswerVerification | RejectedCorrection | None",
+) -> "VerifierOutcome | None":
+    """Summarize a review for an output file or the HTML report.
+
+    Parameters
+    ----------
+    verification
+        The review from the answer file, or ``None`` if no verifier ran.
+
+    Returns
+    -------
+    VerifierOutcome | None
+        The review summary, or ``None`` for an unreviewed answer. A rejected
+        correction already contains the summary and its reason and location.
+    """
+
+    if verification is None or isinstance(verification, RejectedCorrection):
+        return verification
+    verdict: AnswerVerdict = verification.verdict
+    return VerifierOutcome(
+        attempts=verification.attempts,
+        correction_applied=verification.correction_applied,
+        correction_failures=verification.correction_failures,
+        passed=verdict.passed,
+        problems=verdict.problems,
+    )
+
+
+def window_review(data: dict[str, object]) -> dict[str, object]:
+    """Read a projection window's review, which can hold a rejected correction.
+
+    Parameters
+    ----------
+    data
+        The raw fields of a window's answer file or of its summary.
+
+    Returns
+    -------
+    dict[str, object]
+        The data with its review read as the right kind.
+    """
+
+    verification = data.get("verification")
+    if not isinstance(verification, dict):
+        return data
+    review = _projection_results(verification, field="correction_failures")
+    # A malformed rejection must not load as an ordinary failed review.
+    if "rejected_correction" in review:
+        return {**data, "verification": RejectedCorrection.model_validate(review)}
+    return {**data, "verification": review}
+
+
+def wording_outcomes(
+    file: "_SavedAnswer[_WordingInputs, AnswerVerification]",
+    *,
+    agent: str,
+    origin: FileOrigin,
+) -> list[RecordedOutcome]:
+    """List an answer about a numbered batch of texts, and then its review.
+
+    Parameters
+    ----------
+    file
+        The saved answer file.
+    agent
+        The agent that gave the answer.
+    origin
+        The PDF, recovery setting, name and fingerprint of the file.
+
+    Returns
+    -------
+    list[RecordedOutcome]
+        The answer, then its review if the file has one.
+    """
+
+    inputs = file.inputs
+
+    def sent(evidence: RequestEvidence, request: RequestInputs) -> bool:
+        """Require the batch that the request's label names."""
+
+        number, total = evidence.number, evidence.total
+        return (
+            number is not None
+            and total is not None
+            and number <= total
+            and evidence.streamed
+            and evidence.transport is None
+            and not evidence.parts
+            and request.target
+            == BatchTarget(
+                number=number, texts_sha256=prompt_hash(inputs.texts), total=total
+            ).name
+        )
+
+    original = RecordedOutcome(
+        accepts=sent,
+        answer=file.answer,
+        attempts=file.attempts,
+        context=inputs,
+        inputs=origin.request(
+            agent=agent, inputs=inputs, step=origin.name.partition("/")[0]
+        ),
+        key=origin.fingerprint,
+        name=origin.name,
+        suffix="",
+    )
+    return [original, *original.reviews(file.verification)]
