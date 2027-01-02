@@ -14,8 +14,7 @@
 `.standards/docs/specs/simplify-pydelity-architectural-20261231T122338Z-d32f8ca1.md`
 `Development`:
 `.standards/docs/development/simplify-pydelity-architectural-20261231T122338Z-d32f8ca1.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`DEV-012 is done. Continue with DEV-013, which removes what is left over and measures the result?`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
 `PendingVerificationCadence`: `NONE` `UserStyle`: `tony.md`
 
 `BaselineReconciliation`: `NONE`
@@ -28,12 +27,19 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `RESUME` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
-`The integrated review found no further design changes necessary. Developer can plan without downstream reruns.`
+`Kind`: `FAILURE` `From`: `TESTING` `FailureType`: `IMPLEMENTATION` `Reason`:
+`The saved-work index can delete unrelated files and stages only half a projection pair during repair.`
 
 ## Recovery
 
-`Active`: `false`
+`Active`: `true`
+
+### Frame 1
+
+`From`: `TESTING` `Owner`: `DEVELOPING` `FailureType`: `IMPLEMENTATION`
+`Reason`:
+`The saved-work index can delete unrelated files and stages only half a projection pair during repair.`
+`ResumeAt`: `TESTING` `RerunThrough`: `NONE`
 
 ## Outstanding Obligations
 

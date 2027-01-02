@@ -11,11 +11,14 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
+import sys
 import time
 import warnings
 
 from collections.abc import Callable
 from pathlib import Path
+from typing import Literal
 
 # Third Party Library
 import pydantic_ai
@@ -26,6 +29,42 @@ import pydelity
 
 from pydelity.errors import ConfigError, OutputError, PydelityWarning
 from tests.fixtures.mock_providers import MockProviders, RequestSize
+
+# Stop the child at a real rename, without unwinding the writer's cleanup.
+_INTERRUPT_SAVE = '''
+import os
+import sys
+from pathlib import Path
+
+import pydelity
+
+folder = Path("out").resolve()
+index = folder / "current.json"
+page = folder / "pages/0000.json"
+pair = {folder / "domain.json", folder / "domain_coverage.json"}
+when = sys.argv[2]
+
+
+def stop(event: str, args: tuple[object, ...]) -> None:
+    """Exit before a destination rename or before the next index commit."""
+
+    if event != "os.rename":
+        return
+    destination = Path(str(args[1]))
+    if when == "before_page" and destination == page:
+        os._exit(73)
+    if when == "after_page" and destination == index and page.exists():
+        os._exit(73)
+    if when == "before_pair" and destination in pair:
+        os._exit(73)
+
+
+sys.addaudithook(stop)
+if when == "before_pair":
+    pydelity.project(output_dir="out", pdf=sys.argv[1])
+else:
+    pydelity.extract(output_dir="out", pages="1", pdf=sys.argv[1])
+'''
 
 # The output files that only `run` writes.
 _RUN_ONLY_FILES = ("report", "report.html", "run.json")
@@ -41,6 +80,41 @@ _SYNC_FUNCTIONS = (
     (pydelity.run, "arun"),
     (pydelity.survey, "asurvey"),
 )
+
+
+def _interrupt_save(
+    pdf: Path, *, when: Literal["before_page", "after_page", "before_pair"]
+) -> dict[str, Path]:
+    """Exit a child process during a page save or a domain repair.
+
+    Parameters
+    ----------
+    pdf
+        The two-page scan.
+    when
+        Stop before or after the page rename or before the first rename of the pair.
+
+    Returns
+    -------
+    dict[str, Path]
+        The recorded temporary path for each unfinished destination.
+    """
+
+    child = subprocess.run(  # noqa: S603 - fixed script in this interpreter
+        args=[sys.executable, "-c", _INTERRUPT_SAVE, str(pdf), when],
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=120,
+    )
+    assert child.returncode == 73, child.stderr
+    index = json.loads(Path("out/current.json").read_bytes())
+    staged = {
+        intent["file"]: Path("out") / name
+        for name, intent in index["pending_writes"].items()
+    }
+    assert staged.keys().isdisjoint(index["outputs"])
+    return staged
 
 
 def _never_awaited(caught: list[warnings.WarningMessage]) -> list[str]:
@@ -60,6 +134,94 @@ def _never_awaited(caught: list[warnings.WarningMessage]) -> list[str]:
     return [
         str(item.message) for item in caught if "never awaited" in str(item.message)
     ]
+
+
+def test_a_coverage_repair_stages_both_files_before_replacing_either(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """An interrupted repair hides both results and keeps the window answers."""
+
+    mock = mock_providers(**canned_answers(_SCAN))
+    pdf = pdf_path(_SCAN)
+    original = pydelity.project(output_dir="out", pdf=pdf)
+    assert original is not None
+    sent = len(mock.requests)
+    coverage = Path("out/domain_coverage.json")
+    coverage.unlink()
+
+    staged = _interrupt_save(pdf, when="before_pair")
+    interrupted = pydelity.load("out")
+    assert (interrupted.domain, interrupted.domain_coverage) == (None, None)
+    assert not coverage.exists()
+    present = {name for name, path in staged.items() if path.is_file()}
+
+    resumed = pydelity.project(output_dir="out", pdf=pdf)
+    loaded = pydelity.load("out")
+    assert len(mock.requests) == sent
+    assert loaded.domain == resumed == original
+    assert loaded.domain_coverage is not None
+    assert present == {"domain.json", "domain_coverage.json"}
+
+
+def test_a_pending_write_without_its_destination_cannot_delete_a_file(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """A matching digest cannot make a bare temporary suffix a staging path."""
+
+    mock_providers(**canned_answers(_SCAN))
+    pdf = pdf_path(_SCAN)
+    staged = _interrupt_save(pdf, when="before_page")["pages/0000.json"]
+    data = staged.read_bytes()
+    other = Path("out") / staged.suffix
+    other.write_bytes(data)
+
+    # Drop the destination from the pending name, keeping its recorded digest.
+    index = Path("out/current.json")
+    saved = json.loads(index.read_bytes())
+    pending = saved["pending_writes"]
+    pending[other.name] = pending.pop(staged.relative_to("out").as_posix())
+    index.write_text(data=json.dumps(saved), encoding="utf-8")
+    before = index.read_bytes()
+
+    try:
+        with pytest.raises(OutputError, match=r"current\.json"):
+            pydelity.measure(output_dir="out", pdf=pdf)
+    finally:
+        assert other.is_file()
+        assert other.read_bytes() == data
+        assert staged.read_bytes() == data
+        assert index.read_bytes() == before
+
+
+def test_a_recovered_run_leaves_an_ordinary_page_save_pending(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """Opening the child must leave the ordinary folder's staged page alone."""
+
+    mock_providers(**canned_answers(_SCAN))
+    pdf = pdf_path(_SCAN)
+    staged = _interrupt_save(pdf, when="before_page")["pages/0000.json"]
+    data = staged.read_bytes()
+    index = Path("out/current.json")
+    pending = json.loads(index.read_bytes())["pending_writes"]
+
+    # Stop at the new survey. No page in the child needs to be drawn.
+    result = pydelity.run(
+        output_dir="out", overwrite=True, pause=True, pdf=pdf, recover_obscured=True
+    )
+
+    assert result.record is not None
+    assert result.record.status == "paused"
+    assert result.output_dir.parent.name == "recovered"
+    assert staged.is_file()
+    assert staged.read_bytes() == data
+    assert json.loads(index.read_bytes())["pending_writes"] == pending
 
 
 def test_a_recovery_setting_that_is_not_a_boolean_stops_the_call(
@@ -186,6 +348,40 @@ def test_aextract_runs_the_survey_first_and_load_reads_the_page_files(
     assert loaded.pages == awaited
     assert loaded.record is None
     assert isinstance(loaded.pages[0], pydelity.PageFile)
+
+
+def test_an_installed_page_survives_a_stop_before_the_index_commit(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """Inspection hides an unfinished save and resuming keeps the paid page."""
+
+    mock = mock_providers(**canned_answers(_SCAN))
+    pdf = pdf_path(_SCAN)
+    staged = _interrupt_save(pdf, when="after_page")["pages/0000.json"]
+    page = Path("out/pages/0000.json")
+    data = page.read_bytes()
+    index = Path("out/current.json")
+    pending = index.read_bytes()
+    sent = len(mock.requests)
+    assert not staged.exists()
+    assert [r.agent for r in mock.requests if r.route == "model"] == [
+        "surveyor",
+        "extractor",
+    ]
+
+    assert pydelity.load("out").pages == []
+    plan = pydelity.estimate(output_dir="out", pages="1", pdf=pdf)
+    assert next(step for step in plan.steps if step.name == "extraction").reused
+    assert index.read_bytes() == pending
+
+    resumed = pydelity.extract(output_dir="out", pages="1", pdf=pdf)
+    assert len(mock.requests) == sent
+    assert [result.page_index for result in resumed] == [0]
+    assert page.read_bytes() == data
+    assert pydelity.load("out").pages == resumed
+    assert json.loads(index.read_bytes())["pending_writes"] == {}
 
 
 def test_apropose_schema_runs_every_earlier_step_without_pausing_and_reuses_it(
