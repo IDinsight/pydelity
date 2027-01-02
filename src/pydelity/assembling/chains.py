@@ -66,7 +66,7 @@ from pydelity.assembling.schemas import (
     UnitTable,
     UnresolvedFigure,
 )
-from pydelity.errors import AssemblyError
+from pydelity.errors import AssemblyError, for_display
 from pydelity.extracting.readings import place_cells
 from pydelity.extracting.schemas import (
     Container,
@@ -3932,12 +3932,14 @@ def check_atoms(
     ]
     named = [problem for problem in problems if problem is not None]
     if named:
-        raise AssemblyError(
-            "The assembled document does not hold every piece of page content once: "
-            + "; ".join(named)
-            + ". This is a fault in pydelity, so no document.json was written"
-        )._for_display(
-            "Assembly could not account for every piece. No document.json was written."
+        raise for_display(
+            AssemblyError(
+                "The assembled document does not hold every piece of page content "
+                "once: "
+                + "; ".join(named)
+                + ". This is a fault in pydelity, so no document.json was written"
+            ),
+            "Assembly could not account for every piece. No document.json was written.",
         )
 
 

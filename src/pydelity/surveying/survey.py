@@ -39,8 +39,15 @@ from pydelity.costs.budget import (
     SurveyRequestSize,
     survey_estimate,
 )
-from pydelity.costs.schemas import Growth, Job, JobTarget, RangeTarget, StepEstimate
-from pydelity.errors import ProviderError
+from pydelity.costs.schemas import (
+    Growth,
+    Job,
+    JobTarget,
+    RangeTarget,
+    StepEstimate,
+    conditional_estimate,
+)
+from pydelity.errors import ProviderError, display_message, for_display
 from pydelity.extracting.rendering import PdfWorker
 from pydelity.pipeline.current import Basis, OutputFolder, Saved
 from pydelity.providers.ledger_model import LedgerModel, fallback_request
@@ -531,7 +538,9 @@ class _SurveyPlan:
             return self.price(self.pending, config=config, split=False)
         estimate = self.price(self.pending, config=config)
         if self._can_split_later():
-            return estimate._conditional([Growth.SURVEY_RANGES], verify=self.verify)
+            return conditional_estimate(
+                estimate, [Growth.SURVEY_RANGES], verify=self.verify
+            )
         return estimate
 
     def forecast_inputs(self) -> list[tuple[Job, SurveyAnswer | None]]:
@@ -718,17 +727,19 @@ def _cannot_cut(error: ProviderError) -> ProviderError:
         A copy of ``error`` whose message ends with what to do.
     """
 
-    return ProviderError(
-        f"{error._diagnostic} One page is the smallest range the survey can send. Set "
-        "model to a model with a larger context window.",
-        context_window_exceeded=True,
-        model=error.model,
-        provider=error.provider,
-        provider_message=error.provider_message,
-        status_code=error.status_code,
-        temporary=error.temporary,
-        upload_error=error.upload_error,
-    )._for_display()
+    return for_display(
+        ProviderError(
+            f"{display_message(error)} One page is the smallest range the survey can "
+            "send. Set model to a model with a larger context window.",
+            context_window_exceeded=True,
+            model=error.model,
+            provider=error.provider,
+            provider_message=error.provider_message,
+            status_code=error.status_code,
+            temporary=error.temporary,
+            upload_error=error.upload_error,
+        )
+    )
 
 
 def _checked_review(

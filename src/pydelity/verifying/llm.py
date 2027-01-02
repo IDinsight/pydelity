@@ -24,7 +24,7 @@ from pydantic_ai.messages import CachePoint, UserContent
 # Package Library
 from pydelity.config.schemas import PageBreaksConfig
 from pydelity.costs.schemas import PageTarget
-from pydelity.errors import PageBreakError
+from pydelity.errors import PageBreakError, for_display
 from pydelity.extracting.rendering import UprightImage
 from pydelity.extracting.schemas import PageFile
 from pydelity.providers.factory import run_model
@@ -92,18 +92,20 @@ async def _run(
     try:
         return await run_model(agent=agent, content=content, streamed=False)
     except ContentFilterError:
-        raise PageBreakError(f"{where}: the model refused.")._for_display() from None
+        raise for_display(PageBreakError(f"{where}: the model refused.")) from None
     except OutputTokenLimitExceeded:
-        raise PageBreakError(
-            f"{where}: the model used all {model.settings.max_output_tokens:,} output "
-            "tokens before finishing its answer. Raise "
-            "advanced.page_breaks.max_output_tokens, or lower "
-            "advanced.page_breaks.effort."
-        )._for_display() from None
+        raise for_display(
+            PageBreakError(
+                f"{where}: the model used all {model.settings.max_output_tokens:,} "
+                "output tokens before finishing its answer. Raise "
+                "advanced.page_breaks.max_output_tokens, or lower "
+                "advanced.page_breaks.effort."
+            )
+        ) from None
     except UnexpectedModelBehavior:
-        raise PageBreakError(
-            f"{where}: the model gave no usable answer."
-        )._for_display() from None
+        raise for_display(
+            PageBreakError(f"{where}: the model gave no usable answer.")
+        ) from None
 
 
 @dataclass(frozen=True)

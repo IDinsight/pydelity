@@ -24,7 +24,7 @@ from pydantic_core import from_json
 
 # Package Library
 from pydelity.costs.schemas import LedgerEntry
-from pydelity.errors import OutputError
+from pydelity.errors import OutputError, for_display
 from pydelity.utils import files
 
 # The ledger's name in the output folder.
@@ -179,14 +179,16 @@ def _read_rows(
             if fragment is None or (
                 not entries and fragment.attempt_id not in first_attempts
             ):
-                raise OutputError(
-                    f"{path.name}: line {number} is damaged or in an unknown "
-                    "format. Choose a separate output folder."
-                )._for_display() from None
+                raise for_display(
+                    OutputError(
+                        f"{path.name}: line {number} is damaged or in an unknown "
+                        "format. Choose a separate output folder."
+                    )
+                ) from None
             damage = f"{path.name}: incomplete last response (line {number})"
             break
         if entry.attempt_id in hashes:
-            raise OutputError("Duplicate attempt in cost.jsonl.")._for_display()
+            raise for_display(OutputError("Duplicate attempt in cost.jsonl."))
         # Another tool can change the line endings. That isn't changed spending.
         hashes[entry.attempt_id] = files.digest(
             line.removesuffix(b"\n").removesuffix(b"\r")
@@ -208,7 +210,7 @@ def _write_tail(*, data: bytes, handle: BinaryIO, offset: int) -> None:
     if data:
         handle.seek(offset)
         if handle.write(data) != len(data):
-            raise OutputError("Incomplete ledger write.")._for_display()
+            raise for_display(OutputError("Incomplete ledger write."))
     else:
         handle.truncate(offset)
     handle.flush()
@@ -267,9 +269,9 @@ def append_entry(*, entry: LedgerEntry, ledger: Ledger, path: Path) -> str:
     try:
         descriptor = os.open(flags=flags, mode=0o666, path=path)
     except OSError:
-        raise OutputError(
-            "Cannot open cost.jsonl for appending."
-        )._for_display() from None
+        raise for_display(
+            OutputError("Cannot open cost.jsonl for appending.")
+        ) from None
 
     with os.fdopen(fd=descriptor, mode="ab") as handle:
         end = previous.st_size if previous is not None else 0
@@ -333,7 +335,7 @@ def read_ledger(path: Path, *, first_attempts: Set[str] = frozenset()) -> Ledger
         with os.fdopen(fd=descriptor, mode="rb") as handle:
             return _read_rows(first_attempts=first_attempts, handle=handle, path=path)
     except OSError:
-        raise OutputError("Cannot read cost.jsonl.")._for_display() from None
+        raise for_display(OutputError("Cannot read cost.jsonl.")) from None
 
 
 @contextmanager

@@ -35,7 +35,7 @@ from pydantic import TypeAdapter
 from pydelity.config.schemas import Config, is_language_tag, standard_language_tag
 from pydelity.costs.budget import PageRequestSize
 from pydelity.costs.schemas import Job, PageTarget
-from pydelity.errors import OutputError
+from pydelity.errors import OutputError, for_display
 from pydelity.extracting import llm, rendering, validators
 from pydelity.extracting.llm import (
     ModelPage,
@@ -288,7 +288,7 @@ def _basis(page: PageFile, *, folder: OutputFolder) -> Basis:
     for name in (SURVEY_FILE_NAME, *_crops(page)):
         digest = folder.digest(name)
         if digest is None:
-            raise OutputError("Missing input for a saved result.")._for_display()
+            raise for_display(OutputError("Missing input for a saved result."))
         links[name] = digest
     return Basis(key=page.fingerprint, links=links)
 

@@ -38,7 +38,7 @@ from pydelity.assembling.schemas import (
 )
 from pydelity.providers.profiles import Effort
 from pydelity.review import ReviewIssue
-from pydelity.utils.fingerprints import FileOrigin, RecordedOutcome
+from pydelity.utils.fingerprints import FileOrigin, RecordedOutcome, recorded_outcomes
 
 
 class _Output(BaseModel):
@@ -246,6 +246,9 @@ class MappingAnswerFile(_Output):
         return document_outcomes(self, agent="mapper", origin=origin, step="schema")
 
 
+recorded_outcomes.register(MappingAnswerFile, MappingAnswerFile._outcomes)
+
+
 class ProposalAnswerFile(_Output):
     """The contents of ``schema/proposal-<16 hex digits>.json``."""
 
@@ -294,6 +297,9 @@ class ProposalAnswerFile(_Output):
         """List the proposer's answer and then its review."""
 
         return document_outcomes(self, agent="proposer", origin=origin, step="schema")
+
+
+recorded_outcomes.register(ProposalAnswerFile, ProposalAnswerFile._outcomes)
 
 
 class PartNote(_Output):

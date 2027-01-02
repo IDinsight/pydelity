@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 import pymupdf
 
 # Package Library
-from pydelity.errors import PdfError
+from pydelity.errors import PdfError, for_display
 from pydelity.utils.fingerprints import fingerprint
 
 if TYPE_CHECKING:
@@ -159,12 +159,12 @@ def _count_pages(document: pymupdf.Document, *, path: Path) -> int:
     """
 
     if not document.is_pdf:
-        raise PdfError(f"{path}: cannot be opened as a PDF")._for_display()
+        raise for_display(PdfError(f"{path}: cannot be opened as a PDF"))
     if document.needs_pass:
-        raise PdfError(f"{path}: the PDF is password-protected")._for_display()
+        raise for_display(PdfError(f"{path}: the PDF is password-protected"))
     count = document.page_count
     if count == 0:
-        raise PdfError(f"{path}: the PDF has no pages")._for_display()
+        raise for_display(PdfError(f"{path}: the PDF has no pages"))
     return count
 
 
@@ -254,7 +254,7 @@ class PdfSnapshot:
         """Derive the digest from the buffer that the workers will open."""
 
         if not isinstance(self.data, bytes):
-            raise PdfError("The PDF needs an immutable buffer.")._for_display()
+            raise for_display(PdfError("The PDF needs an immutable buffer."))
         object.__setattr__(self, "sha256", hashlib.sha256(self.data).hexdigest())
         object.__setattr__(self, "snapshot_sha256", snapshot_digest(self.sha256))
 
@@ -266,7 +266,7 @@ class PdfSnapshot:
         """
 
         if document.stream is not self.data:
-            raise PdfError("The open PDF differs from the snapshot.")._for_display()
+            raise for_display(PdfError("The open PDF differs from the snapshot."))
 
     def checked_bytes(self, pdf: "PdfInfo") -> bytes:
         """Select the retained bytes by identity. Each send checks its payload."""
@@ -276,9 +276,7 @@ class PdfSnapshot:
             or len(self.data) != pdf.bytes
             or self.snapshot_sha256 != snapshot_digest(pdf.sha256)
         ):
-            raise PdfError(
-                "The attachment does not match the opened PDF."
-            )._for_display()
+            raise for_display(PdfError("The attachment does not match the opened PDF."))
         return self.data
 
     def identity(self, document: pymupdf.Document) -> "PdfInfo":
@@ -297,7 +295,7 @@ class PdfSnapshot:
 
         self.check_document(document)
         if document.is_dirty:
-            raise PdfError("The open PDF differs from the snapshot.")._for_display()
+            raise for_display(PdfError("The open PDF differs from the snapshot."))
         return PdfInfo(
             bytes=len(self.data),
             page_count=_count_pages(document=document, path=self.path),
@@ -322,9 +320,9 @@ class PdfSnapshot:
         try:
             return pymupdf.open(filetype="pdf", stream=self.data)
         except pymupdf.FileDataError:
-            raise PdfError(
-                f"{self.path}: cannot be opened as a PDF"
-            )._for_display() from None
+            raise for_display(
+                PdfError(f"{self.path}: cannot be opened as a PDF")
+            ) from None
 
 
 @dataclass(frozen=True)
@@ -364,9 +362,7 @@ class PdfRange:
             or self.last - self.first + 1 != self.pdf.page_count
             or digest != self._attachment_sha256
         ):
-            raise PdfError(
-                "The attachment does not match the page range."
-            )._for_display()
+            raise for_display(PdfError("The attachment does not match the page range."))
         return self._snapshot.checked_bytes(self.pdf)
 
     @property
@@ -576,14 +572,14 @@ def read_snapshot(path: Path) -> PdfSnapshot:
     try:
         # Reading a named pipe could wait forever.
         if not S_ISREG(path.stat().st_mode):
-            raise PdfError(f"{path}: not a file")._for_display()
+            raise for_display(PdfError(f"{path}: not a file"))
         data = path.read_bytes()
     except FileNotFoundError:
-        raise PdfError(f"{path}: no such file")._for_display() from None
+        raise for_display(PdfError(f"{path}: no such file")) from None
     except OSError:
-        raise PdfError(f"{path}: cannot be read")._for_display() from None
+        raise for_display(PdfError(f"{path}: cannot be read")) from None
     if not data:
-        raise PdfError(f"{path}: the file is empty")._for_display()
+        raise for_display(PdfError(f"{path}: the file is empty"))
     return PdfSnapshot(data=data, path=path)
 
 

@@ -68,6 +68,7 @@ from pydelity.utils.fingerprints import (
     RequestEvidence,
     RequestInputs,
     fingerprint,
+    recorded_outcomes,
 )
 
 MARKED_FIELD_TYPES = frozenset({"checkbox", "radio"})
@@ -1057,6 +1058,9 @@ class PageFile(_Output):
         )
 
 
+recorded_outcomes.register(PageFile, PageFile._outcomes)
+
+
 # The text-only answer classes, which the models answer with while the ``styles``
 # setting is off. Each leaves out the styled class's style and fill fields and holds
 # the text-only form of each answer class inside it. Their docstrings are the styled
@@ -1165,7 +1169,7 @@ class TextOnlyPageAnswer(PageAnswer):
 class TextOnlyVerifierVerdict(VerifierVerdict):
     """The verifier's verdict on one page's extraction."""
 
-    _saved_as: ClassVar[type[BaseModel]] = VerifierVerdict
+    saved_as: ClassVar[type[BaseModel]] = VerifierVerdict
 
     corrected: TextOnlyPageAnswer | None = described(  # ty: ignore[incompatible-mutable-override]
         VerifierVerdict, "corrected"

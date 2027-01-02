@@ -21,7 +21,7 @@ from collections.abc import Mapping, Sequence
 # Package Library
 from pydelity.assembling.schemas import PlainSent, TranslationCheckResult
 from pydelity.assembling.validators import blank_replacement
-from pydelity.review import CheckFailure, TranslationCheckName
+from pydelity.review import CheckFailure, TranslationCheckName, with_condition
 from pydelity.translating.schemas import TranslationAnswer
 from pydelity.utils.check_retries import failure_groups
 
@@ -44,13 +44,16 @@ def _failure(message: str, *, condition: str, text_id: str) -> CheckFailure:
         The failure, on no single page, which is strict, with no ``left_because``.
     """
 
-    return CheckFailure(
-        details={"id": text_id},
-        left_because=None,
-        message=f"translations: {message}",
-        page_index=None,
-        strict=True,
-    )._with_condition(condition)
+    return with_condition(
+        CheckFailure(
+            details={"id": text_id},
+            left_because=None,
+            message=f"translations: {message}",
+            page_index=None,
+            strict=True,
+        ),
+        condition,
+    )
 
 
 def check_results(

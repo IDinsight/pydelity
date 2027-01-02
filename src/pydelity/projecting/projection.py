@@ -68,7 +68,7 @@ from pydelity.assembling.schemas import (
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import WindowRequestSize, estimate_projection
 from pydelity.costs.schemas import Job, ProjectionTarget, StepEstimate
-from pydelity.errors import ProjectionError
+from pydelity.errors import ProjectionError, for_display
 from pydelity.pipeline.current import Basis, OutputFolder
 from pydelity.projecting.agents import PROJECTOR
 from pydelity.projecting.decoding import can_publish
@@ -324,7 +324,7 @@ def _check_decoding(
             outcome=outcome.submission() if rejected else outcome,
         )
     ):
-        raise ProjectionError(f"Cannot verify the {agent} response.")._for_display()
+        raise for_display(ProjectionError(f"Cannot verify the {agent} response."))
 
 
 def _correction_matches(
@@ -1118,9 +1118,9 @@ class PlannedWindow:
                 ),
             )
             if selected is None or selected.saved is None:
-                raise ProjectionError(
-                    "Cannot verify the projector checks."
-                )._for_display()
+                raise for_display(
+                    ProjectionError("Cannot verify the projector checks.")
+                )
             planned, file = selected, selected.saved
 
         async def review(file: WindowAnswerFile) -> WindowAnswerFile:

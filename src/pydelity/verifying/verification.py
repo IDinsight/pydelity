@@ -23,7 +23,7 @@ from loguru import logger
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import BreakRequestSize
 from pydelity.costs.schemas import Job, PageTarget
-from pydelity.errors import OutputError
+from pydelity.errors import OutputError, for_display
 from pydelity.extracting.extraction import PlannedPage, page_file_name
 from pydelity.extracting.llm import target_image
 from pydelity.extracting.rendering import (
@@ -762,7 +762,7 @@ class CurrentPage:
 
         image = target_image(inputs=self.page_file.inputs, record=self.request)
         if image is None:
-            raise OutputError("Missing visible page image.")._for_display()
+            raise for_display(OutputError("Missing visible page image."))
         return image
 
 

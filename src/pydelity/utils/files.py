@@ -20,7 +20,7 @@ from pydantic import BaseModel, ValidationError
 from pydantic_core import from_json
 
 # Package Library
-from pydelity.errors import OutputError
+from pydelity.errors import OutputError, for_display
 
 # Limit the schema field names listed for a damaged output.
 _MAX_PROBLEMS_SHOWN = 3
@@ -113,10 +113,12 @@ def check_ledger(path: Path) -> os.stat_result | None:
     reject_link(path)
     stat = target_status(path)
     if stat is not None and not single_file(stat):
-        raise OutputError(
-            f"{path.name} must be a regular file with no hard links. "
-            "Choose a separate output folder."
-        )._for_display()
+        raise for_display(
+            OutputError(
+                f"{path.name} must be a regular file with no hard links. "
+                "Choose a separate output folder."
+            )
+        )
     return stat
 
 
@@ -264,11 +266,11 @@ def path_status(path: Path) -> os.stat_result | None:
     except FileNotFoundError:
         return None
     except OSError:
-        raise OutputError("Cannot check an output path.")._for_display() from None
+        raise for_display(OutputError("Cannot check an output path.")) from None
     if not (S_ISDIR(stat.st_mode) or S_ISREG(stat.st_mode)) or path.is_junction():
-        raise OutputError(
-            "An output path requires a regular file or directory."
-        )._for_display()
+        raise for_display(
+            OutputError("An output path requires a regular file or directory.")
+        )
     return stat
 
 
@@ -287,8 +289,9 @@ def reject_link(path: Path) -> None:
     """
 
     if path.is_symlink() or path.is_junction():
-        raise OutputError(f"Unsafe symbolic link in output path {path}")._for_display(
-            "Unsafe symbolic link in an output path."
+        raise for_display(
+            OutputError(f"Unsafe symbolic link in output path {path}"),
+            "Unsafe symbolic link in an output path.",
         )
 
 
@@ -372,9 +375,9 @@ def target_status(path: Path) -> os.stat_result | None:
     except FileNotFoundError:
         return None
     except OSError:
-        raise OutputError(
-            "Cannot check an input or output path."
-        )._for_display() from None
+        raise for_display(
+            OutputError("Cannot check an input or output path.")
+        ) from None
 
 
 def temporary_path(path: Path) -> Path:
@@ -434,7 +437,7 @@ def write_new(*, data: bytes, path: Path) -> None:
     try:
         with handle:
             if handle.write(data) != len(data):
-                raise OutputError("Incomplete output write.")._for_display()
+                raise for_display(OutputError("Incomplete output write."))
             handle.flush()
             os.fsync(handle.fileno())
     except BaseException:

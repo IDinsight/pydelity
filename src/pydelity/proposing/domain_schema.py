@@ -70,7 +70,7 @@ from pydelity.assembling.schemas import (
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import estimate_schema
 from pydelity.costs.schemas import StepEstimate
-from pydelity.errors import ConfigError, OutputError
+from pydelity.errors import ConfigError, OutputError, for_display
 from pydelity.pipeline.current import Basis, OutputFolder
 from pydelity.proposing.llm import (
     MAPPER,
@@ -158,10 +158,12 @@ def _check_schema_path(path: Path) -> None:
 
     stat = path_status(path)
     if stat is not None and stat.st_nlink != 1:
-        raise ConfigError(
-            "The schema has multiple hard links and could belong to another "
-            "recovery setting. Select an independent schema file."
-        )._for_display()
+        raise for_display(
+            ConfigError(
+                "The schema has multiple hard links and could belong to another "
+                "recovery setting. Select an independent schema file."
+            )
+        )
 
 
 def _inputs(
@@ -777,7 +779,7 @@ def _unusable(
     if advice is not None:
         lines.append(advice)
         summary += f"\n{advice}"
-    return ConfigError("\n".join(lines))._for_display(summary)
+    return for_display(ConfigError("\n".join(lines)), summary)
 
 
 def _verifier_issues(record: AnswerRecord) -> list[ReviewIssue]:
@@ -1320,12 +1322,14 @@ def resolve_schema_source(config: Config, *, folder: OutputFolder) -> SchemaSour
     if record is not None and record.proposal_sha256 == selected.sha256:
         return replace(proposed, written=selected.sha256)
     if record is None or record.pdf_sha256 != folder.pdf_sha256:
-        raise ConfigError(
-            "Cannot confirm that schema_proposed.json belongs to this PDF and "
-            "recovery setting. Select a schema explicitly or choose a separate "
-            f"output folder. {_overwrite_warning(config)} "
-            "To request a new proposal here, use --overwrite --no-pause."
-        )._for_display()
+        raise for_display(
+            ConfigError(
+                "Cannot confirm that schema_proposed.json belongs to this PDF and "
+                "recovery setting. Select a schema explicitly or choose a separate "
+                f"output folder. {_overwrite_warning(config)} "
+                "To request a new proposal here, use --overwrite --no-pause."
+            )
+        )
     if selected.schema is None or selected.problems:
         advice = (
             f"This run left your edit unchanged. {_overwrite_warning(config)} "

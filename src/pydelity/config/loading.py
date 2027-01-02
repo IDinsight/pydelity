@@ -20,8 +20,8 @@ import yaml
 from pydantic import SecretStr, ValidationError
 
 # Package Library
-from pydelity.config.schemas import Config, ProviderEnv
-from pydelity.errors import ConfigError, MissingApiKeyError
+from pydelity.config.schemas import Config, ProviderEnv, config_file, with_config_file
+from pydelity.errors import ConfigError, MissingApiKeyError, for_display
 from pydelity.providers.profiles import (
     DEFAULT_SURVEY_MODEL,
     PROFILES,
@@ -153,20 +153,20 @@ def _load_file(path: Path) -> dict[str, object]:
     """
 
     if path.suffix.lower() not in _FILE_SUFFIXES:
-        raise ConfigError(
-            f"config file {path}: use a .json, .yaml or .yml file, "
-            f"not {path.suffix or 'a file with no extension'}"
-        )._for_display()
+        raise for_display(
+            ConfigError(
+                f"config file {path}: use a .json, .yaml or .yml file, "
+                f"not {path.suffix or 'a file with no extension'}"
+            )
+        )
     try:
         if not S_ISREG(path.stat().st_mode):
             raise OSError
         text = path.read_bytes().decode("utf-8")
     except FileNotFoundError as error:
-        raise ConfigError(f"config file {path}: no such file")._for_display() from error
+        raise for_display(ConfigError(f"config file {path}: no such file")) from error
     except (OSError, UnicodeDecodeError):
-        raise ConfigError(
-            f"config file {path}: cannot be read"
-        )._for_display() from None
+        raise for_display(ConfigError(f"config file {path}: cannot be read")) from None
 
     data = _parse_file_text(path=path, text=text)
     for key in _PATH_SETTINGS:
@@ -229,21 +229,19 @@ def _parse_file_text(*, path: Path, text: str) -> dict[str, object]:
         else:
             data = yaml.safe_load(text)
     except json.JSONDecodeError:
-        raise ConfigError(
-            f"config file {path}: not valid JSON"
-        )._for_display() from None
+        raise for_display(ConfigError(f"config file {path}: not valid JSON")) from None
     except yaml.YAMLError:
-        raise ConfigError(
-            f"config file {path}: not valid YAML"
-        )._for_display() from None
+        raise for_display(ConfigError(f"config file {path}: not valid YAML")) from None
 
     if data is None:
         return {}
     if not isinstance(data, dict):
-        raise ConfigError(
-            f"config file {path}: must hold settings by name, "
-            f"not a {type(data).__name__}"
-        )._for_display()
+        raise for_display(
+            ConfigError(
+                f"config file {path}: must hold settings by name, "
+                f"not a {type(data).__name__}"
+            )
+        )
     return data
 
 
@@ -348,7 +346,7 @@ def _source_settings(
     if config is None:
         return {}, None
     if isinstance(config, Config):
-        return config.model_dump(exclude_unset=True), config._config_path
+        return config.model_dump(exclude_unset=True), config_file(config)
     if isinstance(config, Mapping):
         return dict(config), None
     path = Path(config).expanduser().absolute()
@@ -386,9 +384,11 @@ def read_api_key(provider: ProviderName) -> SecretStr:
     key = keys[provider]
     if key is None or not key.get_secret_value().strip():
         variable = _API_KEY_VARIABLES[provider]
-        raise MissingApiKeyError(
-            f"{variable} is not set; pydelity needs it to use {provider} models"
-        )._for_display()
+        raise for_display(
+            MissingApiKeyError(
+                f"{variable} is not set; pydelity needs it to use {provider} models"
+            )
+        )
     return key
 
 
@@ -472,8 +472,7 @@ def resolve_config(
         locations.append((expiry_path, "invalid"))
 
     if problems or resolved is None:
-        raise ConfigError(_format_problems(problems))._for_display(
-            _format_problems(locations)
+        raise for_display(
+            ConfigError(_format_problems(problems)), _format_problems(locations)
         )
-    resolved._config_path = config_path
-    return resolved
+    return with_config_file(resolved, config_path)

@@ -29,7 +29,13 @@ from typing import Protocol
 
 # Package Library
 from pydelity.config.schemas import is_language_tag
-from pydelity.review import CheckFailure, ReviewIssue, SurveyCheckName, SurveyHintName
+from pydelity.review import (
+    CheckFailure,
+    ReviewIssue,
+    SurveyCheckName,
+    SurveyHintName,
+    with_condition,
+)
 from pydelity.surveying.schemas import (
     CheckResult,
     Facts,
@@ -154,13 +160,16 @@ def _failure(  # noqa: PLR0913 - each fact a failure records
         The failure, with no ``left_because``.
     """
 
-    return CheckFailure(
-        details=details,
-        left_because=None,
-        message=f"{check}: {message}",
-        page_index=page_index,
-        strict=strict,
-    )._with_condition(condition)
+    return with_condition(
+        CheckFailure(
+            details=details,
+            left_because=None,
+            message=f"{check}: {message}",
+            page_index=page_index,
+            strict=strict,
+        ),
+        condition,
+    )
 
 
 def _label_failures(answer: SurveyAnswer, *, page_count: int) -> list[CheckFailure]:

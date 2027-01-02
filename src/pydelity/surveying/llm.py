@@ -27,7 +27,7 @@ from pydelity.costs.budget import (
     TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS,
 )
 from pydelity.costs.schemas import Growth
-from pydelity.errors import ProviderError, SurveyError
+from pydelity.errors import ProviderError, SurveyError, for_display
 from pydelity.extracting.rendering import PdfWorker
 from pydelity.providers.factory import run_model
 from pydelity.providers.ledger_model import (
@@ -123,19 +123,21 @@ async def _run_agent[OutputT](
             raise
         raise with_upload_error(error, attachment.upload_error) from None
     except ContentFilterError:
-        raise SurveyError(f"{who} refused to {task}.")._for_display() from None
+        raise for_display(SurveyError(f"{who} refused to {task}.")) from None
     except OutputTokenLimitExceeded:
-        raise SurveyError(
-            f"{who} used all "
-            f"{config.advanced.survey.max_output_tokens:,} output tokens before "
-            "finishing its answer. Raise advanced.survey.max_output_tokens, or lower "
-            "advanced.survey.effort."
-        )._for_display() from None
+        raise for_display(
+            SurveyError(
+                f"{who} used all "
+                f"{config.advanced.survey.max_output_tokens:,} output tokens before "
+                "finishing its answer. Raise advanced.survey.max_output_tokens, or "
+                "lower advanced.survey.effort."
+            )
+        ) from None
     except UnexpectedModelBehavior:
         retries = config.advanced.survey.check_retries
-        raise SurveyError(
-            f"{who} gave no usable {answer}: retry limit {retries}."
-        )._for_display() from None
+        raise for_display(
+            SurveyError(f"{who} gave no usable {answer}: retry limit {retries}.")
+        ) from None
 
 
 async def _run_with_upload[OutputT](  # noqa: PLR0913 - the run's parts and its PDF

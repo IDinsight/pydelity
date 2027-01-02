@@ -32,7 +32,7 @@ from pydelity.assembling.schemas import (
     wording_outcomes,
 )
 from pydelity.styles import Hidden, StylePiece, described
-from pydelity.utils.fingerprints import FileOrigin, RecordedOutcome
+from pydelity.utils.fingerprints import FileOrigin, RecordedOutcome, recorded_outcomes
 
 
 class _Output(BaseModel):
@@ -150,6 +150,9 @@ class TranslationAnswerFile(_Output):
         return wording_outcomes(self, agent="translator", origin=origin)
 
 
+recorded_outcomes.register(TranslationAnswerFile, TranslationAnswerFile._outcomes)
+
+
 # The text-only translation classes, which the translator and its verifier answer with
 # while the ``styles`` setting is off. Their docstrings are the styled classes'
 # docstrings, which their JSON schemas show the model.
@@ -164,7 +167,7 @@ class TextOnlyTranslatedText(TranslatedText):
 class TextOnlyTranslationAnswer(TranslationAnswer):
     """The translations of a batch of texts."""
 
-    _saved_as: ClassVar[type[BaseModel]] = TranslationAnswer
+    saved_as: ClassVar[type[BaseModel]] = TranslationAnswer
 
     texts: list[TextOnlyTranslatedText] = described(  # ty: ignore[incompatible-attribute-override]
         TranslationAnswer, "texts"
@@ -174,7 +177,7 @@ class TextOnlyTranslationAnswer(TranslationAnswer):
 class TextOnlyTranslationVerifierVerdict(TranslationVerifierVerdict):
     """The verifier's verdict on a batch of translations."""
 
-    _saved_as: ClassVar[type[BaseModel]] = TranslationVerifierVerdict
+    saved_as: ClassVar[type[BaseModel]] = TranslationVerifierVerdict
 
     corrected: TextOnlyTranslationAnswer | None = described(  # ty: ignore[incompatible-mutable-override]
         TranslationVerifierVerdict, "corrected"

@@ -135,6 +135,8 @@ from pydelity.errors import (
     ProviderError,
     SchemaError,
     TranslationError,
+    display_message,
+    for_display,
 )
 from pydelity.extracting.extraction import page_file_name
 from pydelity.extracting.rendering import UprightImage, page_visibility_sha256
@@ -310,17 +312,20 @@ def _cannot_cut(error: ProviderError, *, step: str) -> ProviderError:
         A copy of ``error`` whose message ends with what to do.
     """
 
-    return ProviderError(
-        f"{error._diagnostic} Two pages are the smallest window of a chain's pages. "
-        f"Set advanced.{step}.model to a model with a larger context window.",
-        context_window_exceeded=True,
-        model=error.model,
-        provider=error.provider,
-        provider_message=error.provider_message,
-        status_code=error.status_code,
-        temporary=error.temporary,
-        upload_error=error.upload_error,
-    )._for_display()
+    return for_display(
+        ProviderError(
+            f"{display_message(error)} Two pages are the smallest window of a chain's "
+            f"pages. Set advanced.{step}.model to a model with a larger context "
+            "window.",
+            context_window_exceeded=True,
+            model=error.model,
+            provider=error.provider,
+            provider_message=error.provider_message,
+            status_code=error.status_code,
+            temporary=error.temporary,
+            upload_error=error.upload_error,
+        )
+    )
 
 
 def _chain_content[ImageT](
@@ -1678,18 +1683,20 @@ async def run_agent[OutputT](
             raise
         raise with_upload_error(error, upload_error) from None
     except ContentFilterError:
-        raise error_type(f"{where}: the model refused.")._for_display() from None
+        raise for_display(error_type(f"{where}: the model refused.")) from None
     except OutputTokenLimitExceeded:
-        raise error_type(
-            f"{where}: the model used all {model.settings.max_output_tokens:,} output "
-            f"tokens before finishing its answer. Raise "
-            f"advanced.{model.step}.max_output_tokens, or lower "
-            f"advanced.{model.step}.effort."
-        )._for_display() from None
+        raise for_display(
+            error_type(
+                f"{where}: the model used all {model.settings.max_output_tokens:,} "
+                f"output tokens before finishing its answer. Raise "
+                f"advanced.{model.step}.max_output_tokens, or lower "
+                f"advanced.{model.step}.effort."
+            )
+        ) from None
     except UnexpectedModelBehavior:
-        raise error_type(
-            f"{where}: the model gave no usable answer."
-        )._for_display() from None
+        raise for_display(
+            error_type(f"{where}: the model gave no usable answer.")
+        ) from None
 
 
 async def run_with_pdf[OutputT](  # noqa: PLR0913 - the request's parts and the PDF
@@ -1881,11 +1888,13 @@ async def run_with_pdf_or_text[OutputT](  # noqa: PLR0913 - the request's forms 
     except ProviderError as error:
         if not error.context_window_exceeded:
             raise
-        raise ERROR_TYPES[model.step](
-            f"{where}: the document's text is too long for one request to the "
-            f"{model.step} model, {setting}, even with no PDF. Set "
-            f"advanced.{model.step}.model to a model with a larger context window."
-        )._for_display() from error
+        raise for_display(
+            ERROR_TYPES[model.step](
+                f"{where}: the document's text is too long for one request to the "
+                f"{model.step} model, {setting}, even with no PDF. Set "
+                f"advanced.{model.step}.model to a model with a larger context window."
+            )
+        ) from error
     return PdfOrText(as_text=True, result=result)
 
 

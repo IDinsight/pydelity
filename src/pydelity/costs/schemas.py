@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 from enum import Enum, unique
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal
 
 # Third Party Library
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, PrivateAttr
@@ -58,16 +58,6 @@ class AccountingSummary(_Record):
 
     unresolved_attempts: int
     """Possible charges with neither a confirmed response nor a definitive rejection."""
-
-    def _incomplete(self) -> bool:
-        """Return whether confirmed responses can leave out charges."""
-
-        return self.history_incomplete or self.unresolved_attempts > 0
-
-    def _uncertain(self) -> bool:
-        """Return whether a spending limit requires a decision for new work."""
-
-        return self._incomplete() or self.unpriced_requests > 0
 
 
 class RunAccounting(AccountingSummary):
@@ -323,23 +313,6 @@ class StepEstimate(_Record):
     verifier: bool
     """Whether the verifier is enabled for planned or conditional work."""
 
-    def _conditional(self, growth: Sequence[Growth], *, verify: bool) -> Self:
-        """Keep the current count and price when later decisions can add work."""
-
-        if not growth:
-            return self
-        reasons = tuple(dict.fromkeys([*self._growth, *growth]))
-        estimate = self.model_copy(
-            update={
-                "conditions": [reason.value for reason in reasons],
-                "requests_max": None,
-                "reused": False,
-                "verifier": verify,
-            }
-        )
-        estimate._growth = reasons
-        return estimate
-
 
 class CostEstimate(_Record):
     """A run's likely cost, estimated before it spends anything."""
@@ -374,15 +347,6 @@ class CostEstimate(_Record):
 
     warnings: list[str]
     """Problems with the estimate, such as a model with no known price."""
-
-    def _summary(self) -> Self:
-        """Copy the estimate for a caller, without the jobs that only a run needs."""
-
-        summary = self.model_copy(deep=True)
-        for step in summary.steps:
-            step._growth = ()
-            step._work = ()
-        return summary
 
 
 class LedgerEntry(_Record):
@@ -479,3 +443,103 @@ class MaxCostWarning(_Record):
 
     spent_usd: Money
     """What the output folder's ledger had recorded before the check."""
+
+
+def caller_estimate(estimate: CostEstimate) -> CostEstimate:
+    """Copy an estimate for a caller, without the jobs that only a run needs.
+
+    Parameters
+    ----------
+    estimate
+        The run's estimate.
+
+    Returns
+    -------
+    CostEstimate
+        The copy.
+    """
+
+    summary = estimate.model_copy(deep=True)
+    for step in summary.steps:
+        step._growth = ()
+        step._work = ()
+    return summary
+
+
+def conditional_estimate(
+    estimate: StepEstimate, growth: Sequence[Growth], *, verify: bool
+) -> StepEstimate:
+    """Keep the current count and price when later decisions can add work.
+
+    Parameters
+    ----------
+    estimate
+        The step's estimate.
+    growth
+        Why the step can need more requests.
+    verify
+        Whether a second model reviews the answers.
+
+    Returns
+    -------
+    StepEstimate
+        A copy with the added reasons, or the same estimate when there are none.
+    """
+
+    if not growth:
+        return estimate
+    reasons = tuple(dict.fromkeys([*estimate._growth, *growth]))
+    changed = estimate.model_copy(
+        update={
+            "conditions": [reason.value for reason in reasons],
+            "requests_max": None,
+            "reused": False,
+            "verifier": verify,
+        }
+    )
+    changed._growth = reasons
+    return changed
+
+
+def is_incomplete(history: AccountingSummary) -> bool:
+    """Return whether confirmed responses can leave out charges."""
+
+    return history.history_incomplete or history.unresolved_attempts > 0
+
+
+def is_uncertain(history: AccountingSummary) -> bool:
+    """Return whether a spending limit requires a decision for new work."""
+
+    return is_incomplete(history) or history.unpriced_requests > 0
+
+
+def planned_growth(estimate: StepEstimate) -> tuple[Growth, ...]:
+    """List the reasons that a step can need more requests."""
+
+    return estimate._growth
+
+
+def planned_work(estimate: StepEstimate) -> tuple[RequestCost, ...]:
+    """List the priced first attempts that a step plans."""
+
+    return estimate._work
+
+
+def with_work(estimate: StepEstimate, work: Sequence[RequestCost]) -> StepEstimate:
+    """Keep the priced first attempts with a new estimate.
+
+    Parameters
+    ----------
+    estimate
+        The new estimate.
+    work
+        The expected cost of each first attempt.
+
+    Returns
+    -------
+    StepEstimate
+        The same estimate with its planned work set.
+    """
+
+    estimate._work = tuple(work)
+    return estimate

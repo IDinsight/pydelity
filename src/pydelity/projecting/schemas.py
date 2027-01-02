@@ -59,6 +59,7 @@ from pydelity.utils.fingerprints import (
     RequestEvidence,
     RequestInputs,
     fingerprint,
+    recorded_outcomes,
 )
 
 # Validate position and type with a tuple schema. Keep pairs as JSON
@@ -673,6 +674,9 @@ class WindowAnswerFile(_Output):
             self.inputs.prompt_version,
             [item for item in self.sent_back if item.agent == agent],
         ]
+
+
+recorded_outcomes.register(WindowAnswerFile, WindowAnswerFile._outcomes)
 
 
 def decoder_sha256(*, stream_version: int | None, verifier: bool) -> str:

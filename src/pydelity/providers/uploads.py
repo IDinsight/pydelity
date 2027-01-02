@@ -43,7 +43,7 @@ from pydantic_ai.models.openai import OpenAIResponsesModel
 
 # Package Library
 from pydelity.config.schemas import Config
-from pydelity.errors import ProviderError, http_status
+from pydelity.errors import ProviderError, display_message, for_display, http_status
 from pydelity.pipeline.current import OutputFolder
 from pydelity.providers.profiles import ModelChoice, PdfTransport
 from pydelity.providers.schemas import Upload, Uploads
@@ -299,14 +299,16 @@ def _provider_error(
         sentences.append(
             f"It still failed after {retries} {word} (advanced.provider_retries)."
         )
-    return ProviderError(
-        " ".join(sentences),
-        model=choice.model_id,
-        provider=choice.provider,
-        provider_message=provider_message,
-        status_code=status_code,
-        temporary=temporary,
-    )._for_display()
+    return for_display(
+        ProviderError(
+            " ".join(sentences),
+            model=choice.model_id,
+            provider=choice.provider,
+            provider_message=provider_message,
+            status_code=status_code,
+            temporary=temporary,
+        )
+    )
 
 
 @cache
@@ -574,14 +576,17 @@ async def _upload_or_fall_back(  # noqa: PLR0913 - the step's model, the PDF and
             raise failure from None
         warn(
             f"Uploading {pdf.name} to {choice.provider} failed, so the PDF is sent "
-            f"inside each request instead. {failure._diagnostic}",
+            f"inside each request instead. {display_message(failure)}",
             code="upload_fallback",
-            details={"provider": choice.provider, "upload_error": failure._diagnostic},
+            details={
+                "provider": choice.provider,
+                "upload_error": display_message(failure),
+            },
         )
         return PdfAttachment(
             content=InlinePdf(data=data, pdf=pdf),
             transport="request",
-            upload_error=failure._diagnostic,
+            upload_error=display_message(failure),
         )
 
     uploaded_at = datetime.now(UTC)
@@ -985,13 +990,15 @@ def with_upload_error(error: ProviderError, upload_error: str) -> ProviderError:
         A copy of ``error`` with the upload failure recorded separately.
     """
 
-    return ProviderError(
-        f"{error._diagnostic} The upload had failed before.",
-        context_window_exceeded=error.context_window_exceeded,
-        model=error.model,
-        provider=error.provider,
-        provider_message=error.provider_message,
-        status_code=error.status_code,
-        temporary=error.temporary,
-        upload_error=upload_error,
-    )._for_display()
+    return for_display(
+        ProviderError(
+            f"{display_message(error)} The upload had failed before.",
+            context_window_exceeded=error.context_window_exceeded,
+            model=error.model,
+            provider=error.provider,
+            provider_message=error.provider_message,
+            status_code=error.status_code,
+            temporary=error.temporary,
+            upload_error=upload_error,
+        )
+    )

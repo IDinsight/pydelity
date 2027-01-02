@@ -22,7 +22,7 @@ from typing import Annotated, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # Package Library
-from pydelity.errors import ConfigError, OutputError
+from pydelity.errors import ConfigError, OutputError, for_display
 from pydelity.utils import coroutines, files
 from pydelity.utils.fingerprints import (
     FileOrigin,
@@ -450,13 +450,13 @@ class OutputFolder:
         else:
             files.reject_link(path)
             if path.resolve() != path or not path.is_relative_to(self.root):
-                raise OutputError(
-                    "An output path leaves its selected folder."
-                )._for_display()
+                raise for_display(
+                    OutputError("An output path leaves its selected folder.")
+                )
             stat = files.path_status(path)
             self._check_inputs(path, planning=planning, stat=stat)
         if planning and stat is not None and not files.single_file(stat):
-            raise OutputError("An output requires an independent file.")._for_display()
+            raise for_display(OutputError("An output requires an independent file."))
         return stat
 
     def _check_inputs(
@@ -473,10 +473,12 @@ class OutputFolder:
                 or (planning and source.label == "schema" and source.resolved == path)
             ):
                 continue
-            raise ConfigError(
-                f"The {source.label} conflicts with an output path. "
-                "Choose a separate output folder."
-            )._for_display()
+            raise for_display(
+                ConfigError(
+                    f"The {source.label} conflicts with an output path. "
+                    "Choose a separate output folder."
+                )
+            )
         if not sources:
             self._separate.add(path)
 
@@ -484,13 +486,13 @@ class OutputFolder:
         """Refuse to replace a file that pydelity does not recognize."""
 
         if self._inspecting:
-            raise OutputError("Cannot replace files during inspection.")._for_display()
+            raise for_display(OutputError("Cannot replace files during inspection."))
         if folder in self._uncertain:
-            raise OutputError(
-                "A previous write is uncertain. Reopen the output folder."
-            )._for_display()
+            raise for_display(
+                OutputError("A previous write is uncertain. Reopen the output folder.")
+            )
         if not _generated(name, shared=folder == self.root):
-            raise OutputError("Unrecognized output destination.")._for_display()
+            raise for_display(OutputError("Unrecognized output destination."))
         path = folder / name
         owned = self._indexes[folder].digest(name)
         stat = self._check_destination(path)
@@ -498,11 +500,11 @@ class OutputFolder:
             pass
         elif _is_asset(name):
             if owned is None or self._content(owned, path=path) is None:
-                raise OutputError(
-                    "Cannot replace an unrecognized image or report."
-                )._for_display()
+                raise for_display(
+                    OutputError("Cannot replace an unrecognized image or report.")
+                )
         elif not files.single_file(stat):
-            raise OutputError("An output requires an independent file.")._for_display()
+            raise for_display(OutputError("An output requires an independent file."))
         elif name != _PROPOSAL and (
             owned is None
             or (_is_answer(name) and self._content(owned, path=path) is None)
@@ -510,17 +512,21 @@ class OutputFolder:
             # A changed answer can be the only copy. Other JSON files are rebuilt.
             # Overwriting may replace an edited proposal, because a refusal here would
             # come after the new one was paid for.
-            raise OutputError(
-                "Cannot replace an unrecognized output. "
-                "Choose a separate output folder."
-            )._for_display()
+            raise for_display(
+                OutputError(
+                    "Cannot replace an unrecognized output. "
+                    "Choose a separate output folder."
+                )
+            )
         # Check even an absent image path, since creating it can make a link in an
         # edited report resolve.
         if _is_asset(name) and name != _REPORT and self._report_protected(folder):
-            raise OutputError(
-                "Cannot change images for an unrecognized report. "
-                "Choose a separate output folder."
-            )._for_display()
+            raise for_display(
+                OutputError(
+                    "Cannot change images for an unrecognized report. "
+                    "Choose a separate output folder."
+                )
+            )
 
     def _commit(
         self,
@@ -700,9 +706,9 @@ class OutputFolder:
         stat = self._check_destination(folder)
         if stat is not None:
             if not S_ISDIR(stat.st_mode):
-                raise OutputError(
-                    "The output folder conflicts with a file."
-                )._for_display()
+                raise for_display(
+                    OutputError("The output folder conflicts with a file.")
+                )
             return
         if folder != self.root:
             self._make_folder(folder.parent)
@@ -764,9 +770,9 @@ class OutputFolder:
         except OSError:
             if self._inspecting and path.name not in (_NEUTRAL[0], _RUN):
                 return None
-            raise OutputError(
-                "Cannot verify the selected output file."
-            )._for_display() from None
+            raise for_display(
+                OutputError("Cannot verify the selected output file.")
+            ) from None
 
     def _rebound(
         self, basis: Basis, *, name: str, record: OutputRecord
@@ -893,9 +899,9 @@ class OutputFolder:
         """Delete files that pydelity wrote, and wait until their names are gone."""
 
         if self._inspecting:
-            raise OutputError(
-                "Deletion requires a writable output folder."
-            )._for_display()
+            raise for_display(
+                OutputError("Deletion requires a writable output folder.")
+            )
         for path in paths:
             self._check_destination(path)
             path.unlink()
@@ -1321,14 +1327,14 @@ class OutputFolder:
         if record is None or record.pdf_sha256 is None:
             return None
         if self.recover_obscured and record.pdf_sha256 != self.pdf_sha256:
-            raise OutputError("Cannot verify prior spend in run.json.")._for_display()
+            raise for_display(OutputError("Cannot verify prior spend in run.json."))
         path = self.folder / _RUN
         try:
             content = self._content(record.sha256, path=path)
         except OSError:
-            raise OutputError(
-                "Cannot read prior spend from run.json."
-            )._for_display() from None
+            raise for_display(
+                OutputError("Cannot read prior spend from run.json.")
+            ) from None
         if content is None:
             return None
         model = self._decoded(content, model_type=model_type, path=path)
@@ -1594,9 +1600,9 @@ class OutputFolder:
                 record = index.record(name)
                 content = None if record is None else self._read(self.folder / name)
                 if record is None or content is None or content.sha256 != record.sha256:
-                    raise OutputError(
-                        f"Cannot verify the saved inputs for {name}."
-                    )._for_display()
+                    raise for_display(
+                        OutputError(f"Cannot verify the saved inputs for {name}.")
+                    )
                 records[name] = self._rebound(basis, name=name, record=record)
             hidden = {name for name, basis in results.items() if basis is None}
             hidden.intersection_update(index.outputs)
@@ -1681,7 +1687,7 @@ def _check_links(
     for name in names:
         record = records[name]
         if isinstance(record, OutputRecord) and not _required(record).issubset(outputs):
-            raise OutputError("Missing input for a saved result.")._for_display()
+            raise for_display(OutputError("Missing input for a saved result."))
 
 
 def _check_places(folder: Path) -> None:
@@ -1703,9 +1709,9 @@ def _check_schema_path(
         (_in_recovered(source.path) or _in_recovered(source.resolved))
         and not (recover_obscured and source.resolved.is_relative_to(folder))
     ) or (beside != folder and _holds_recovered(beside)):
-        raise ConfigError(
-            "A recovered schema requires permission for its own PDF"
-        )._for_display()
+        raise for_display(
+            ConfigError("A recovered schema requires permission for its own PDF")
+        )
 
 
 def _distinct_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -1737,9 +1743,9 @@ def _holds_recovered(folder: Path) -> bool:
     except FileNotFoundError:
         return False
     except OSError:
-        raise ConfigError(
-            "Cannot check the recovery setting beside the supplied schema."
-        )._for_display() from None
+        raise for_display(
+            ConfigError("Cannot check the recovery setting beside the supplied schema.")
+        ) from None
     except (RecursionError, ValueError):
         # An unrelated file can have the same name.
         return False
@@ -1785,16 +1791,18 @@ def _read_index(folder: Path, *, recovered: bool) -> tuple[_Index, bytes] | None
     except FileNotFoundError:
         return None
     except (OSError, RecursionError, ValueError):
-        raise OutputError(
-            f"Cannot validate {path}. It is damaged, or another version of pydelity "
-            "wrote it. Use a new output folder."
-        )._for_display() from None
+        raise for_display(
+            OutputError(
+                f"Cannot validate {path}. It is damaged, or another version of "
+                "pydelity wrote it. Use a new output folder."
+            )
+        ) from None
     if index.recover_obscured != recovered or (
         recovered and index.pdf_sha256 != folder.name
     ):
-        raise OutputError(
-            f"PDF or recovery permission conflicts with {path}"
-        )._for_display()
+        raise for_display(
+            OutputError(f"PDF or recovery permission conflicts with {path}")
+        )
     return index, data
 
 
@@ -1810,9 +1818,9 @@ def _root(path: Path) -> Path:
     files.reject_link(path)
     folder = path.resolve()
     if _in_recovered(folder) or _in_recovered(path.absolute()):
-        raise OutputError(
-            "A recovered directory cannot be an ordinary output root"
-        )._for_display()
+        raise for_display(
+            OutputError("A recovered directory cannot be an ordinary output root")
+        )
     return folder
 
 
@@ -1828,7 +1836,7 @@ def _step_paths(folder: Path, *, overwrite: bool) -> Generator[Path]:
     if not folder.exists():
         return
     if not folder.is_dir():
-        raise ConfigError("An output folder conflicts with a file.")._for_display()
+        raise for_display(ConfigError("An output folder conflicts with a file."))
     if folder.name == "report":
         yield from files.temporary_paths(folder)
         return
@@ -1866,15 +1874,15 @@ def inspect_output(path: Path, *, pdf_sha256: str | None) -> OutputFolder:
     if pdf_sha256 is not None and (
         not isinstance(pdf_sha256, str) or not _DIGEST.fullmatch(pdf_sha256.lower())
     ):
-        raise OutputError(
-            "Reading recovered results requires a matching SHA-256 digest"
-        )._for_display()
+        raise for_display(
+            OutputError("Reading recovered results requires a matching SHA-256 digest")
+        )
     files.reject_link(path)
     if pdf_sha256 is not None and path.absolute().parent.name == "recovered":
         if path.name != pdf_sha256.lower():
-            raise OutputError(
-                "The requested digest does not match the result directory"
-            )._for_display()
+            raise for_display(
+                OutputError("The requested digest does not match the result directory")
+            )
         path = path.absolute().parent.parent
     root = folder = _root(path)
     for name in _LEDGERS:
@@ -1884,12 +1892,12 @@ def inspect_output(path: Path, *, pdf_sha256: str | None) -> OutputFolder:
         folder = root / "recovered" / pdf_sha256.lower()
     _check_places(folder)
     if not folder.is_dir():
-        raise OutputError(f"{folder} does not exist or is not a folder")._for_display()
+        raise for_display(OutputError(f"{folder} does not exist or is not a folder"))
     saved = _read_index(folder, recovered=pdf_sha256 is not None)
     if saved is None:
-        raise OutputError(
-            f"Missing PDF and recovery binding in {folder / _INDEX}"
-        )._for_display()
+        raise for_display(
+            OutputError(f"Missing PDF and recovery binding in {folder / _INDEX}")
+        )
     for name in (_DOCUMENT, _RUN, *saved[0].outputs):
         files.reject_link(folder / name)
     return OutputFolder(

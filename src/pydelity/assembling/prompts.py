@@ -66,7 +66,14 @@ from pydantic import BaseModel
 
 # Package Library
 from pydelity.assembling.chains import ChainContext, OutlineContext, WindowContext
-from pydelity.assembling.schemas import PlainSent, Text, Unit, UnitCell, UnitField
+from pydelity.assembling.schemas import (
+    PlainSent,
+    Text,
+    Unit,
+    UnitCell,
+    UnitField,
+    batch_language,
+)
 from pydelity.costs.schemas import BatchTarget
 from pydelity.extracting.rendering import GRID, points_box_to_grid
 from pydelity.extracting.schemas import PageFile
@@ -1238,7 +1245,7 @@ def plain_batches(
                 PlainSent(
                     id=f"t{place}",
                     key=key,
-                    language=text._batch_language,
+                    language=batch_language(text),
                     styles=text.styles,
                     text=text.text,
                 )

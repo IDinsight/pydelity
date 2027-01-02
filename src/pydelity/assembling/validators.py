@@ -62,7 +62,7 @@ from pydelity.assembling.schemas import (
 from pydelity.extracting.readings import grid_problems, place_cells
 from pydelity.extracting.schemas import Item, TableCell
 from pydelity.extracting.validators import extra_content
-from pydelity.review import AssemblyCheckName, CheckFailure, Reason
+from pydelity.review import AssemblyCheckName, CheckFailure, Reason, with_condition
 from pydelity.surveying.schemas import ItemKind, ItemRole
 from pydelity.utils.check_retries import failure_groups
 from pydelity.verifying.schemas import ContinuingPiece
@@ -659,13 +659,16 @@ def _failure(
         The failure, which is strict, with no ``left_because``.
     """
 
-    return CheckFailure(
-        details=details,
-        left_because=None,
-        message=f"{check}: {message}",
-        page_index=page_index,
-        strict=True,
-    )._with_condition(condition)
+    return with_condition(
+        CheckFailure(
+            details=details,
+            left_because=None,
+            message=f"{check}: {message}",
+            page_index=page_index,
+            strict=True,
+        ),
+        condition,
+    )
 
 
 def _figure_order_failures(

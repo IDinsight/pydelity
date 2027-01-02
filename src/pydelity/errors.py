@@ -9,7 +9,7 @@ each kind of `PydelityWarning` as ``run.json`` records it, and `ExitCode` gives 
 # Standard Library
 from enum import IntEnum
 from http.client import responses
-from typing import Literal, Self
+from typing import Literal
 
 # The kinds of user-facing warning, as ``run.json`` records them.
 type WarningCode = Literal[
@@ -30,24 +30,6 @@ class PydelityError(Exception):
     # Only an error's producer knows which facts are safe to publish. An
     # exception from a caller or dependency can contain an entire request.
     _diagnostic = "The operation failed."
-
-    def _for_display(self, diagnostic: str | None = None) -> Self:
-        """Choose the message for logs and run errors at the point of creation.
-
-        Parameters
-        ----------
-        diagnostic
-            A separate summary when the exception includes private details.
-            Omit it only for a message built entirely from safe facts.
-
-        Returns
-        -------
-        Self
-            This error with its diagnostic set.
-        """
-
-        self._diagnostic = str(self) if diagnostic is None else diagnostic
-        return self
 
 
 class AssemblyError(PydelityError):
@@ -210,6 +192,46 @@ class TranslationError(PydelityError):
     The model refused, ran out of output tokens, or never gave an answer that matches
     the answer format. The message names the model's role and the batch.
     """
+
+
+def display_message(error: PydelityError) -> str:
+    """Give the message of an error that logs and run errors can show.
+
+    Parameters
+    ----------
+    error
+        The error.
+
+    Returns
+    -------
+    str
+        The message chosen with `for_display`, or a general one without it.
+    """
+
+    return error._diagnostic
+
+
+def for_display[ErrorT: PydelityError](
+    error: ErrorT, diagnostic: str | None = None
+) -> ErrorT:
+    """Choose the message for logs and run errors at the point of creation.
+
+    Parameters
+    ----------
+    error
+        The new error.
+    diagnostic
+        A separate summary when the exception includes private details.
+        Omit it only for a message built entirely from safe facts.
+
+    Returns
+    -------
+    ErrorT
+        The same error with its diagnostic set.
+    """
+
+    error._diagnostic = str(error) if diagnostic is None else diagnostic
+    return error
 
 
 def http_status(code: int) -> str:

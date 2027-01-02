@@ -6,9 +6,8 @@ Cycle: simplify-pydelity-architectural-20261231T122338Z-d32f8ca1
 # Development Plan
 
 `Cycle`: `simplify-pydelity-architectural-20261231T122338Z-d32f8ca1` `Mode`:
-`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
-`Current Increment`: `NONE`
+`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `COMPLETE`
+`Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`: `NONE`
 
 ## Implementation Contract
 
@@ -1380,7 +1379,7 @@ changes to `assembling/assembly.py`, `pipeline/current.py`,
 
 ### DEV-013 — Remove what is left over and measure the result
 
-`Status`: `PENDING` `Depends On`: `DEV-012` `Acceptance`: `AC-005`, `AC-006`,
+`Status`: `DONE` `Depends On`: `DEV-012` `Acceptance`: `AC-005`, `AC-006`,
 `AC-010`, `AC-011`, `AC-012`, `AC-013`, `AC-014`, `AC-021`, `AC-023`, `AC-025`
 
 **Goal**
@@ -1442,46 +1441,86 @@ testing. `DEV-012` has the results after them, on 2027-01-02:
   and `tests`. The `just` recipes themselves can't run in the sandbox.
 - Not checked: Windows, which needs CI.
 
-Before and after, counted with the audit's rules. Code lines, all lines, saves,
-bytes and times were measured again on 2027-01-02 after the corrections. The
-counts of names, members, fields and pairs of modules are from before them:
+**Corrections after the second verification**
 
-| Measure                                            | 0.11.0  | Now    |
-| -------------------------------------------------- | ------- | ------ |
-| Code lines                                         | 57,831  | 54,246 |
-| All lines                                          | 102,391 | 99,839 |
-| Modules in the largest import cycle                | 53      | none   |
-| Private names imported across modules              | 340     | 0      |
-| Private attributes read through modules            | 143     | 0      |
-| Private members used on other modules' objects     | 179     | 17     |
-| Imports inside functions                           | 12      | 0      |
-| Pairs of modules where one imports the other       | 789     | 768    |
-| Names imported across modules                      | 2,285   | 2,286  |
-| Fields of the open-run session                     | 51      | 0      |
-| Fields on classes whose objects change             | 380     | 327    |
-| Context variables                                  | 5       | 3      |
-| Top-level fields of `current.json`                 | 9       | 5      |
-| Saves of `current.json`, first run, 20 blank pages | 180     | 136    |
-| Megabytes written to it in that run                | 8.86    | 6.28   |
-| Page passes in that run                            | 40      | 20     |
-| Page renders in that run                           | 116     | 40     |
-| Walks over the scan's projection answer, first run | 4       | 1      |
-| Walks over that answer, rerun and `load`           | 3       | 1      |
-| First run of 20 blank pages, seconds               | 8.88    | 3.08   |
-| Unchanged rerun, seconds                           | 1.73    | 1.64   |
-| `load`, seconds                                    | 0.23    | 0.12   |
+Tester found private members that modules used on other modules' objects. Each
+is now a plain function in the module that owns the type, and nothing else calls
+the member.
+
+Results on 2027-01-02, all on the final source:
+
+- No module uses another module's private member. There were 160 uses of 14
+  names, and `_outcomes` through a protocol. Three members of libraries are
+  left: `_mupdf`, `_asdict` and `_replace`. `code_size.py` counts only private
+  names of modules, so it gave 0 before this correction too.
+- The package exports the same 52 names, its classes have the same public
+  members, and the JSON schemas of all models are the same as at `e90f2fa`. The
+  generated reference pages are identical.
+- With the renames undone, the code outside the five modules that own the types
+  is the same as at `e90f2fa`, apart from the registrations below, one local
+  variable, one type annotation and the protocol that they replace. No message
+  changed.
+- The full suite gave 735 passed on Python 3.13.9 and on 3.14.10, and 125
+  doctests passed with 1 skipped on each. Ruff, ty and interrogate passed on
+  `examples`, `scripts`, `src` and `tests`.
+- `compare.py behavior --ignore current.json` covered 2,875 tests and cases,
+  18,951 public calls, 61,526 requests, 652,156 files and 3,055 loaded folders.
+  It found only the 1,996 differences accepted before.
+- `stops.py` passed all 96 of its tests in one part.
+- `compare.py resources`: for 20 blank pages, first run 2.82 s, unchanged rerun
+  1.58 s and `load` 0.12 s. In the same run 0.11.0 took 8.60 s, 1.67 s and 0.21
+  s. The function calls cost no measurable time.
+- `damage.py` gives the same results for all 311 damaged folders as before this
+  correction.
+- `uv build` and `twine check --strict` passed, and
+  `scripts/smoke_installed_wheel.py` passed 19 of 19 checks on that wheel. The
+  docs build passed in a scratch copy, with links checked in 44 pages.
+- The functions and their imports add 178 code lines. They add 67 imported names
+  and no pair of modules. That is the cost of having no private call left
+  without adding a public name to a class that users receive.
+- Not checked: Windows, which needs CI.
+
+Before and after, counted with the audit's rules. Code lines, all lines, saves,
+bytes, times and private members were measured again on 2027-01-02 after all
+corrections. The counts of imported names, fields and pairs of modules are from
+before them:
+
+| Measure                                            | 0.11.0  | Now     |
+| -------------------------------------------------- | ------- | ------- |
+| Code lines                                         | 57,831  | 54,501  |
+| All lines                                          | 102,391 | 100,326 |
+| Modules in the largest import cycle                | 53      | none    |
+| Private names imported across modules              | 340     | 0       |
+| Private attributes read through modules            | 143     | 0       |
+| Private members used on other modules' objects     | 179     | 3       |
+| Imports inside functions                           | 12      | 0       |
+| Pairs of modules where one imports the other       | 789     | 768     |
+| Names imported across modules                      | 2,285   | 2,286   |
+| Fields of the open-run session                     | 51      | 0       |
+| Fields on classes whose objects change             | 380     | 327     |
+| Context variables                                  | 5       | 3       |
+| Top-level fields of `current.json`                 | 9       | 5       |
+| Saves of `current.json`, first run, 20 blank pages | 180     | 136     |
+| Megabytes written to it in that run                | 8.86    | 6.28    |
+| Page passes in that run                            | 40      | 20      |
+| Page renders in that run                           | 116     | 40      |
+| Walks over the scan's projection answer, first run | 4       | 1       |
+| Walks over that answer, rerun and `load`           | 3       | 1       |
+| First run of 20 blank pages, seconds               | 8.60    | 2.82    |
+| Unchanged rerun, seconds                           | 1.67    | 1.58    |
+| `load`, seconds                                    | 0.21    | 0.12    |
 
 Code lines by audited area:
 
 | Area                                                  | 0.11.0 | Now   |
 | ----------------------------------------------------- | ------ | ----- |
-| Saved work: `pipeline/current.py`, `utils/files.py`   | 3,509  | 1,203 |
+| Saved work: `pipeline/current.py`, `utils/files.py`   | 3,509  | 1,279 |
 | Visible evidence: `utils/visibility.py`               | 1,883  | 1,788 |
 | Evidence and coverage: `projecting/support.py`        | 1,267  | 1,277 |
-| Saved answers: `utils/answers.py`, `check_retries.py` | 1,211  | 831   |
-| Fingerprints: `utils/fingerprints.py`                 | 216    | 336   |
-| Orchestration: `pipeline/runner.py`                   | 2,859  | 2,573 |
-| Spending: `costs/`                                    | 2,587  | 2,566 |
+| Saved answers: `utils/answers.py`, `check_retries.py` | 1,211  | 827   |
+| Fingerprints: `utils/fingerprints.py`                 | 216    | 340   |
+| Orchestration: `pipeline/runner.py`                   | 2,859  | 2,594 |
+| Spending: `costs/`                                    | 2,587  | 2,594 |
 
 What didn't improve, and why:
 
@@ -1489,10 +1528,10 @@ What didn't improve, and why:
   The types that keep what matching found in a place cost about what they save.
   Every row of the audit's coverage table still prevents a wrong result, so no
   distinction was dropped.
-- `utils/fingerprints.py` has 120 more, `assembling/` 94, `verifying/` 128 and
-  `extracting/` 72. They took over decisions that `pipeline/current.py`,
+- `utils/fingerprints.py` has 124 more, `assembling/` 130, `verifying/` 146 and
+  `extracting/` 80. They took over decisions that `pipeline/current.py`,
   `utils/answers.py` and the separate schema requests made before, and hold the
-  types that replaced text built in place. The package as a whole has 3,585
+  types that replaced text built in place. The package as a whole has 3,330
   fewer code lines, so the savings aren't only moved code.
 - `costs/` is almost the same size. Typed targets replaced identities that were
   read from display text, which added as much as the simpler plan removed. Every
@@ -1518,14 +1557,20 @@ What didn't improve, and why:
   how the ledger is opened and which errors mean unreadable model output.
 - About 60 comments name the wrong result that a special case prevents. Four
   read-only reviews of the audited files found the missing ones.
-- Private members still used across modules, each on an object that users
-  receive, where a public name would add to the API or the saved files:
-  `PydelityError._for_display` and `_diagnostic`,
-  `AccountingSummary._incomplete` and `_uncertain`, `CostEstimate._summary`,
-  `StepEstimate._conditional`, `_growth` and `_work`, `Config._config_path`,
-  `CheckFailure._condition` and `_with_condition`, `Text._language_key` and
-  `_batch_language`, `AnswerRecord._without_texts`, and `_outcomes` on answer
-  files. `_mupdf`, `_asdict` and `_replace` belong to libraries.
+- Functions that replaced private members of objects that users receive:
+  `for_display` and `display_message` in `errors.py`, `with_condition` and
+  `failure_condition` in `review.py`, `is_incomplete`, `is_uncertain`,
+  `caller_estimate`, `conditional_estimate`, `planned_growth`, `planned_work`
+  and `with_work` in `costs/schemas.py`, `config_file` and `with_config_file` in
+  `config/schemas.py`, and `language_key`, `batch_language` and `without_texts`
+  in `assembling/schemas.py`. The package exports none of them.
+- Each step registers its saved files with `recorded_outcomes` in
+  `utils/fingerprints.py`, right after the class, so the selection rule still
+  imports no step. All 11 kinds are registered. A kind that isn't now raises
+  `NotImplementedError`. Before, its saved answers looked unusable.
+- The five text-only answer classes that name their saved form do so as
+  `saved_as`. Users never receive these classes, and the JSON schemas that the
+  models see are unchanged.
 - Imports for type checking only, which never run: `providers/uploads.py` and
   `providers/ledger_model.py` name each other's types. `costs/accounting.py`,
   `providers/ledger_model.py`, `utils/pdf.py`, `projecting/decoding.py` and
@@ -1601,5 +1646,5 @@ reopened step covers its findings, in this order:
 3. `DEV-013`: private members are still used across modules, which the design
    doesn't allow.
 
-When all three are `DONE`, set the plan to `COMPLETE`, run check, pop frame 1
-and resume `TESTING`.
+All three were finished on 2027-01-02. `DEV-012` was committed as `97d6c70` and
+`DEV-007` as `e90f2fa`. `DEV-013` is in the working tree.

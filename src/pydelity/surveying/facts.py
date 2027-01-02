@@ -17,7 +17,7 @@ from importlib.metadata import version
 from loguru import logger
 
 # Package Library
-from pydelity.errors import PdfError
+from pydelity.errors import PdfError, for_display
 from pydelity.extracting.rendering import PdfWorker
 from pydelity.pipeline.current import Basis, OutputFolder, Saved
 from pydelity.schema_versions import FACTS_SCHEMA_VERSION
@@ -605,9 +605,9 @@ async def measure_facts(
     else:
         facts = await worker.call(partial(probe_pdf, kept=worker.measurements))
         if not _same_pages(facts=facts, page_count=pdf.page_count):
-            raise PdfError(
-                "The measured pages do not match the opened PDF."
-            )._for_display()
+            raise for_display(
+                PdfError("The measured pages do not match the opened PDF.")
+            )
         result = PdfFacts(
             facts=facts,
             fingerprint=basis.key,

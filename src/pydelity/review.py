@@ -16,7 +16,7 @@ of the ``run.json`` contract.
 
 # Standard Library
 from functools import cached_property
-from typing import Literal, NamedTuple, Self
+from typing import Literal, NamedTuple
 
 # Third Party Library
 from pydantic import BaseModel, ConfigDict
@@ -273,12 +273,6 @@ class CheckFailure(_Output):
 
         return None
 
-    def _with_condition(self, condition: str | None) -> Self:
-        """Identify different causes that can have the same check and details."""
-
-        self._condition = condition
-        return self
-
 
 class Reason(NamedTuple):
     """Keep a stable condition alongside the explanation shown to the model."""
@@ -347,6 +341,24 @@ class ReviewIssue(_Output):
     """The step whose check found the problem."""
 
 
+def failure_condition(failure: CheckFailure) -> str | None:
+    """Give the cause that a validator recorded with a failure.
+
+    Parameters
+    ----------
+    failure
+        The failure.
+
+    Returns
+    -------
+    str | None
+        The cause, or ``None`` when the validator named none or the failure was
+        read from a file.
+    """
+
+    return failure._condition
+
+
 def pages_as_text_issue(*, agent: str, page_count: int, step: StepName) -> ReviewIssue:
     """Record that a model saw the document as text, with no PDF.
 
@@ -379,3 +391,23 @@ def pages_as_text_issue(*, agent: str, page_count: int, step: StepName) -> Revie
         page_index=None,
         step=step,
     )
+
+
+def with_condition(failure: CheckFailure, condition: str | None) -> CheckFailure:
+    """Identify different causes that can have the same check and details.
+
+    Parameters
+    ----------
+    failure
+        The new failure.
+    condition
+        The cause, or ``None`` when the check and details already identify it.
+
+    Returns
+    -------
+    CheckFailure
+        The same failure with its cause set.
+    """
+
+    failure._condition = condition
+    return failure

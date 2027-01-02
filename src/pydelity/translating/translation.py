@@ -75,7 +75,9 @@ from pydelity.assembling.schemas import (
     TranslationRecord,
     TranslationSettings,
     Unit,
+    language_key,
     verifier_outcome,
+    without_texts,
 )
 from pydelity.assembling.validators import blank_replacement
 from pydelity.assembling.wording import (
@@ -938,15 +940,16 @@ def _record(
     """Record the answer and the verdict for the texts in use."""
 
     answer = checked.file
-    return AnswerRecord(
-        checks=[*checked.checks],
-        file=f"{TRANSLATION_FOLDER_NAME}/{checked.name}",
-        kind=answer.kind,
-        page_index=None,
-        target=None,
-        verification=verifier_outcome(answer.verification),
-    )._without_texts(
-        {text.id for text in answer.inputs.texts if text.key not in holders}
+    return without_texts(
+        AnswerRecord(
+            checks=[*checked.checks],
+            file=f"{TRANSLATION_FOLDER_NAME}/{checked.name}",
+            kind=answer.kind,
+            page_index=None,
+            target=None,
+            verification=verifier_outcome(answer.verification),
+        ),
+        {text.id for text in answer.inputs.texts if text.key not in holders},
     )
 
 
@@ -1071,7 +1074,7 @@ def _sizes_before_document(*, facts: Facts, fixed: int) -> list[AssemblyRequestS
 def _source_key(*, text: Text, translate_to: str) -> str:
     """Identify the original text across translation requests and reassembly."""
 
-    return prompt_hash(translate_to, text.text, text._language_key, text.styles)
+    return prompt_hash(translate_to, text.text, language_key(text), text.styles)
 
 
 def _target_text(translation: StyledText, *, translate_to: str) -> Text:

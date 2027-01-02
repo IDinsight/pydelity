@@ -21,6 +21,7 @@ from abc import abstractmethod
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
+from typing import ClassVar
 
 # Third Party Library
 from pydantic import JsonValue
@@ -133,6 +134,7 @@ class SchemaRequest(DocumentRequest):
     """
 
     about = SCHEMA_LABEL
+    file_type: ClassVar[type[MappingAnswerFile | ProposalAnswerFile]]
     noun = "schema answer"
     schema_version = SCHEMA_ANSWER_SCHEMA_VERSION
     step = "schema"

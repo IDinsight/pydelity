@@ -42,7 +42,7 @@ from pydantic import TypeAdapter, ValidationError
 from pydantic_ai import AgentRunResult, RunContext
 
 # Package Library
-from pydelity.review import CheckFailure, IssueName, LeftBecause
+from pydelity.review import CheckFailure, IssueName, LeftBecause, failure_condition
 from pydelity.utils.fingerprints import fingerprint
 
 # Only structured evidence identifies a failure. Extra descriptions and
@@ -212,7 +212,7 @@ def _strict_digests[NameT: str](
         fingerprint(
             {
                 "check": name,
-                "condition": failure._condition,
+                "condition": failure_condition(failure),
                 "details": {
                     key: value
                     for key, value in failure.details.items()
@@ -445,7 +445,7 @@ def mark_kept[NameT: str](
             key = (
                 _key(failure=failure, name=check.name),
                 failure.strict,
-                failure._condition,
+                failure_condition(failure),
             )
             marks.setdefault(key, deque()).append(reason)
 
@@ -454,8 +454,8 @@ def mark_kept[NameT: str](
         marked[name] = []
         for failure in listed:
             location = _key(failure=failure, name=name)
-            previous = marks.get((location, failure.strict, failure._condition))
-            if not previous and failure._condition is not None:
+            previous = marks.get((location, failure.strict, failure_condition(failure)))
+            if not previous and failure_condition(failure) is not None:
                 # Serialized checks omit the private condition. They can supply
                 # a display label but never authorize reuse of a strict failure.
                 previous = marks.get((location, failure.strict, None))

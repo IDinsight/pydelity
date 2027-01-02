@@ -18,7 +18,7 @@ from typing import Any, Final, Protocol, Self
 from pydantic import BaseModel
 
 # Package Library
-from pydelity.errors import OutputError
+from pydelity.errors import OutputError, for_display
 from pydelity.utils.check_retries import (
     RecordedCheck,
     RecordedReview,
@@ -39,6 +39,7 @@ from pydelity.utils.fingerprints import (
     ReviewRecord,
     outcome_hash,
     prompt_hash,
+    recorded_outcomes,
 )
 from pydelity.utils.pdf import pdf_evidence, snapshot_digest
 
@@ -67,21 +68,7 @@ class _Original[AnswerT](Protocol):
         """The producer's own checks and retry decisions."""
 
 
-class _Recorded(Protocol):
-    """A saved file that can list the requests behind its answers."""
-
-    def _outcomes(self, origin: FileOrigin) -> list[RecordedOutcome]:
-        """List each answer and review in the order they were requested."""
-
-    def model_dump_json(self) -> str:
-        """Write the file's JSON text."""
-
-    @classmethod
-    def model_validate_json(cls, json_data: str) -> Self:
-        """Read the file from its JSON text."""
-
-
-class _RecordedFile[FileT: _Recorded](Protocol):
+class _RecordedFile[FileT: BaseModel](Protocol):
     """An intact file with its recorded requests and where it was saved."""
 
     @property
@@ -257,7 +244,7 @@ def _ordered_records(
     return records
 
 
-def _planned_outcomes(file: _Recorded, *, origin: FileOrigin) -> list[RecordedOutcome]:
+def _planned_outcomes(file: BaseModel, *, origin: FileOrigin) -> list[RecordedOutcome]:
     """List a file's requests, if an answer has the name that its key gives."""
 
     kind = getattr(file, "kind", None)
@@ -265,7 +252,7 @@ def _planned_outcomes(file: _Recorded, *, origin: FileOrigin) -> list[RecordedOu
         "/" + answer_file_name(fingerprint=origin.fingerprint, kind=kind)
     ):
         raise ValueError("Unexpected answer key.")
-    return file._outcomes(origin)
+    return recorded_outcomes(file, origin)
 
 
 def _proves(
@@ -398,7 +385,7 @@ class Submission[FileT]:
 
 
 def issue_requests(  # noqa: PLR0913 - a file's answers and what proves them
-    file: _Recorded,
+    file: BaseModel,
     *,
     completed: MutableMapping[RequestInputs, CompletedRequest],
     label: str | None = None,
@@ -450,9 +437,9 @@ def issue_requests(  # noqa: PLR0913 - a file's answers and what proves them
         if len(proven) != len(records):
             raise ValueError("Unproven request.")
     except (AttributeError, IndexError, KeyError, TypeError, ValueError):
-        raise OutputError(
-            f"Cannot verify the requests for {origin.name}."
-        )._for_display() from None
+        raise for_display(
+            OutputError(f"Cannot verify the requests for {origin.name}.")
+        ) from None
     saved = {record.fingerprint for record in proven}
     for inputs in [
         inputs for inputs, item in completed.items() if item.fingerprint in saved
@@ -580,7 +567,7 @@ def matching_review[SourceT, ReviewT: _Attempted](
     return None
 
 
-def prove_requests[FileT: _Recorded](
+def prove_requests[FileT: BaseModel](
     saved: _RecordedFile[FileT] | None,
     *,
     label: str | None = None,

@@ -81,6 +81,7 @@ from pydelity.review import (
     ExtractionHintName,
     Reason,
     ReviewIssue,
+    with_condition,
 )
 from pydelity.styles import (
     StylePiece,
@@ -950,13 +951,16 @@ def _failure(  # noqa: PLR0913 - each fact a failure records
         The failure, with the ref in ``details["item_ref"]`` and no ``left_because``.
     """
 
-    return CheckFailure(
-        details={"item_ref": item_ref},
-        left_because=None,
-        message=f"{check}: {message}",
-        page_index=context.page_index,
-        strict=strict,
-    )._with_condition(condition)
+    return with_condition(
+        CheckFailure(
+            details={"item_ref": item_ref},
+            left_because=None,
+            message=f"{check}: {message}",
+            page_index=context.page_index,
+            strict=strict,
+        ),
+        condition,
+    )
 
 
 def _field_mismatch(

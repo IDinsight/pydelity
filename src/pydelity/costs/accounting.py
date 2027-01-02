@@ -34,7 +34,7 @@ from pydelity.costs.schemas import (
     Money,
     RunAccounting,
 )
-from pydelity.errors import OutputError
+from pydelity.errors import OutputError, for_display
 from pydelity.utils import files
 
 if TYPE_CHECKING:
@@ -653,12 +653,14 @@ def _read(ledger_path: Path) -> LedgerState:
             )
         )
     except (OSError, RecursionError, ValueError):
-        raise OutputError(
-            "Cannot validate cost_state.json. Choose a separate output folder."
-        )._for_display() from None
+        raise for_display(
+            OutputError(
+                "Cannot validate cost_state.json. Choose a separate output folder."
+            )
+        ) from None
     ids = [item.attempt_id for item in (*state.open_attempts, *state.receipts)]
     if len(set(ids)) != len(ids):
-        raise OutputError("Duplicate attempt in cost_state.json.")._for_display()
+        raise for_display(OutputError("Duplicate attempt in cost_state.json."))
     receipts = {item.attempt_id for item in state.receipts}
     if any(
         isinstance(gap, _Gap) and gap.reason != "torn_row" and gap.proof not in receipts
@@ -700,10 +702,12 @@ def _reconcile(
 def _uncertain() -> OutputError:
     """Keep storage details out of diagnostics when recording may have failed."""
 
-    return OutputError(
-        "Cannot confirm model spend. Reconcile cost.jsonl and cost_state.json "
-        "before sending another request."
-    )._for_display()
+    return for_display(
+        OutputError(
+            "Cannot confirm model spend. Reconcile cost.jsonl and cost_state.json "
+            "before sending another request."
+        )
+    )
 
 
 def _unpriced(receipts: list[_Receipt]) -> int:

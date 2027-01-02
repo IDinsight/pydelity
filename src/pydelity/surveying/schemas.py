@@ -38,6 +38,7 @@ from pydelity.utils.fingerprints import (
     RecordedOutcome,
     RequestEvidence,
     RequestInputs,
+    recorded_outcomes,
 )
 from pydelity.utils.pdf import PdfRange
 
@@ -1070,3 +1071,6 @@ class PdfSurvey(_Output):
             bounds=(first, last),
             target=PdfRange.range_label(first=first, last=last),
         )
+
+
+recorded_outcomes.register(PdfSurvey, PdfSurvey._outcomes)

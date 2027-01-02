@@ -53,7 +53,7 @@ from pydelity.config.loading import ConfigSource, resolve_config
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import OverMaxCostDecision
 from pydelity.costs.schemas import CostEstimate, MaxCostWarning
-from pydelity.errors import ConfigError
+from pydelity.errors import ConfigError, for_display
 from pydelity.extracting.schemas import PageFile
 from pydelity.pipeline.runner import (
     SpendConfirmation,
@@ -135,9 +135,9 @@ def _resolve(
     pydantic_ai.BANNER_ENABLED = False  # ty: ignore[invalid-assignment]
     if recover_obscured is not None:
         if not isinstance(recover_obscured, bool):
-            raise ConfigError(
-                "recover_obscured must be a boolean for a single call"
-            )._for_display()
+            raise for_display(
+                ConfigError("recover_obscured must be a boolean for a single call")
+            )
         # A direct decision supersedes even a malformed reusable grant.
         settings["recover_obscured"] = False
     return resolve_config(config=config, pdf=pdf, settings=settings)

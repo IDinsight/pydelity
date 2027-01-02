@@ -48,6 +48,7 @@ from pydelity.utils.fingerprints import (
     RecordedOutcome,
     RequestEvidence,
     RequestInputs,
+    recorded_outcomes,
 )
 
 # How a continuing piece joins the later page's content to the earlier page's.
@@ -556,6 +557,9 @@ class BreakFile(_Output):
                 inputs=replace(judged.inputs, agent="verifier"),
             ),
         ]
+
+
+recorded_outcomes.register(BreakFile, BreakFile._outcomes)
 
 
 def repeat_content_problem(item: Item, *, earlier: PageFile) -> tuple[str, str] | None:

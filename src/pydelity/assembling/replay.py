@@ -70,7 +70,7 @@ from pydelity.costs.budget import (
     estimate_assembly,
 )
 from pydelity.costs.schemas import Growth, Job, JobTarget
-from pydelity.errors import ProviderError
+from pydelity.errors import ProviderError, for_display
 from pydelity.extracting.rendering import UprightImage, page_visibility_sha256
 from pydelity.pipeline.current import OutputFolder
 from pydelity.proposing.schemas import MappingAnswerFile, ProposalAnswerFile
@@ -1286,9 +1286,9 @@ class PlannedDocumentAnswer[RequestT: DocumentRequest, FileT: _DocumentFile]:
                 ),
             )
             if selected is None or selected.saved is None:
-                raise ERROR_TYPES[model.step](
-                    f"Cannot validate the new {request.noun}."
-                )._for_display()
+                raise for_display(
+                    ERROR_TYPES[model.step](f"Cannot validate the new {request.noun}.")
+                )
             planned, file = selected, selected.saved
 
         async def review(file: FileT) -> FileT:

@@ -29,7 +29,7 @@ from pydantic_ai.messages import CachePoint, UserContent
 # Package Library
 from pydelity.config.schemas import ExtractionConfig
 from pydelity.costs.schemas import PageTarget
-from pydelity.errors import ExtractionError
+from pydelity.errors import ExtractionError, for_display
 from pydelity.extracting.agents import (
     create_extraction_agent,
     create_verifier_agent,
@@ -140,7 +140,7 @@ def _figure_proof[OutputT](
         return None
     proof = decoder_proof(agent=agent, result=result)
     if proof is None or proof.decoder_sha256 != rules:
-        raise ExtractionError("Cannot verify the figure coordinates.")._for_display()
+        raise for_display(ExtractionError("Cannot verify the figure coordinates."))
     return proof
 
 
@@ -227,18 +227,20 @@ async def _run[OutputT](
     try:
         return await run_model(agent=agent, content=content, streamed=True)
     except ContentFilterError:
-        raise ExtractionError(f"{where}: the model refused.")._for_display() from None
+        raise for_display(ExtractionError(f"{where}: the model refused.")) from None
     except OutputTokenLimitExceeded:
-        raise ExtractionError(
-            f"{where}: the model used all {model.settings.max_output_tokens:,} output "
-            "tokens before finishing its answer. Raise "
-            "advanced.extraction.max_output_tokens, or lower "
-            "advanced.extraction.effort."
-        )._for_display() from None
+        raise for_display(
+            ExtractionError(
+                f"{where}: the model used all {model.settings.max_output_tokens:,} "
+                "output tokens before finishing its answer. Raise "
+                "advanced.extraction.max_output_tokens, or lower "
+                "advanced.extraction.effort."
+            )
+        ) from None
     except UnexpectedModelBehavior:
-        raise ExtractionError(
-            f"{where}: the model gave no usable answer."
-        )._for_display() from None
+        raise for_display(
+            ExtractionError(f"{where}: the model gave no usable answer.")
+        ) from None
 
 
 def _same_supplement(*, inputs: PageInputs, part: PromptImage) -> bool:

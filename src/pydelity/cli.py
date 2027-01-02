@@ -31,6 +31,8 @@ from pydelity.errors import (
     PdfError,
     PydelityError,
     PydelityWarning,
+    display_message,
+    for_display,
 )
 from pydelity.providers.profiles import (
     DEFAULT_ASSEMBLY_MODEL,
@@ -484,9 +486,11 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
     settings = {name: value for name, value in given.items() if value is not None}
     try:
         if recover_obscured and no_recover_obscured:
-            raise ConfigError(
-                "Choose only one of --recover-obscured and --no-recover-obscured"
-            )._for_display()
+            raise for_display(
+                ConfigError(
+                    "Choose only one of --recover-obscured and --no-recover-obscured"
+                )
+            )
         asyncio.run(
             arun_with_questions(
                 pdf,
@@ -500,13 +504,13 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
             )
         )
     except (ConfigError, MissingApiKeyError, PdfError) as error:
-        logger.error(error._diagnostic)
+        logger.error(display_message(error))
         raise typer.Exit(code=ExitCode.INVALID_INPUT) from None
     except (BudgetExceededError, SpendDeclinedError) as error:
-        logger.error(error._diagnostic)
+        logger.error(display_message(error))
         raise typer.Exit(code=ExitCode.STOPPED) from None
     except PydelityError as error:
-        logger.error(error._diagnostic)
+        logger.error(display_message(error))
         raise typer.Exit(code=ExitCode.FAILED) from None
     except KeyboardInterrupt:
         logger.error("Interrupted")

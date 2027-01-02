@@ -81,7 +81,7 @@ from pydelity.costs.schemas import (
     RequestCost,
     StepEstimate,
 )
-from pydelity.errors import ProviderError, http_status
+from pydelity.errors import ProviderError, for_display, http_status
 from pydelity.pipeline.current import OutputFolder
 from pydelity.providers.profiles import AnswerFormat, ModelChoice, OfflineModel
 from pydelity.providers.uploads import InlinePdf, UploadedPdf
@@ -1004,15 +1004,19 @@ class LedgerModel(WrapperModel):
             sentences.append(
                 f"It still failed after {retries} {word} (advanced.provider_retries)."
             )
-        return ProviderError(
-            " ".join(sentences),
-            context_window_exceeded=isinstance(error, ModelContextWindowExceededError),
-            model=choice.model_id,
-            provider=choice.provider,
-            provider_message=provider_message,
-            status_code=status_code,
-            temporary=temporary,
-        )._for_display()
+        return for_display(
+            ProviderError(
+                " ".join(sentences),
+                context_window_exceeded=isinstance(
+                    error, ModelContextWindowExceededError
+                ),
+                model=choice.model_id,
+                provider=choice.provider,
+                provider_message=provider_message,
+                status_code=status_code,
+                temporary=temporary,
+            )
+        )
 
     async def _record(
         self, response: ModelResponse, *, attempt: RequestAttempt

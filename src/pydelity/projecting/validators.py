@@ -104,7 +104,7 @@ from pydelity.proposing.validators import (
     ref_pointer,
     ref_target,
 )
-from pydelity.review import CheckFailure, ProjectionCheckName, Reason
+from pydelity.review import CheckFailure, ProjectionCheckName, Reason, with_condition
 from pydelity.utils.check_retries import failure_groups
 from pydelity.utils.fingerprints import fingerprint, same_json
 from pydelity.verifying.prompts import json_line
@@ -1331,13 +1331,16 @@ def _failure(  # noqa: PLR0913 - each fact a failure records
     listed = list(places)
     if listed:
         details["places"] = listed
-    return CheckFailure(
-        details=details,
-        left_because=None,
-        message=f"{check}: at {_where(pointer)}, {problem}",
-        page_index=None,
-        strict=strict,
-    )._with_condition(condition)
+    return with_condition(
+        CheckFailure(
+            details=details,
+            left_because=None,
+            message=f"{check}: at {_where(pointer)}, {problem}",
+            page_index=None,
+            strict=strict,
+        ),
+        condition,
+    )
 
 
 def _fill_trial(

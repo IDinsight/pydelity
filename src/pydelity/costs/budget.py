@@ -42,11 +42,18 @@ from pydelity.costs.schemas import (
     MaxCostWarning,
     RequestCost,
     StepEstimate,
+    conditional_estimate,
+    is_incomplete,
+    is_uncertain,
+    planned_growth,
+    planned_work,
+    with_work,
 )
 from pydelity.errors import (
     BudgetExceededError,
     MissingApiKeyError,
     PydelityError,
+    for_display,
 )
 from pydelity.providers.profiles import parse_model
 from pydelity.utils.coroutines import run_in_daemon_thread, warn
@@ -285,9 +292,9 @@ class _Plan:
 
         # A saved review can replace a producer. Spare calls for one kind of
         # work cannot authorize a different kind, even at the same total.
-        before = Counter(cost.growth for cost in original._work)
-        after = Counter(cost.growth for cost in estimate._work)
-        if any(growth not in original._growth for growth in after - before):
+        before = Counter(cost.growth for cost in planned_work(original))
+        after = Counter(cost.growth for cost in planned_work(estimate))
+        if any(growth not in planned_growth(original) for growth in after - before):
             raise outside_plan()
 
     def _check_replacement(self, job: Job, *, growth: Growth) -> None:
@@ -301,7 +308,7 @@ class _Plan:
         else:
             # A chain's first windows can already be in the plan.
             eligible = growth is Growth.CHAIN_WINDOWS and unsent is not None
-        if not eligible or growth not in self._bounds.steps[self._step]._growth:
+        if not eligible or growth not in planned_growth(self._bounds.steps[self._step]):
             raise outside_plan()
 
     def _check_targets(self, jobs: Iterable[Job]) -> None:
@@ -378,7 +385,7 @@ class _Plan:
 
         ready: dict[Job, _Unsent] = {}
         later = []
-        for cost in estimate._work:
+        for cost in planned_work(estimate):
             if cost.job is None or cost.deferred:
                 later.append(cost)
             elif cost.job in ready:
@@ -479,7 +486,7 @@ class _Plan:
         if (
             children.name != self._step
             or children.model != step.model
-            or growth not in step._growth
+            or growth not in planned_growth(step)
             or not self._has_started(parent)
         ):
             raise outside_plan()
@@ -502,7 +509,7 @@ class _Plan:
             model=step.model,
             name=self._step,
             verify=step.verifier,
-            work=children._work,
+            work=planned_work(children),
         )
 
     def _start(self, invocation: AgentInvocation) -> None:
@@ -719,7 +726,7 @@ def _projection(
 ) -> Decimal | None:
     """Project spend only when both the earlier and pending charges are known."""
 
-    if history._uncertain() or pending is None:
+    if is_uncertain(history) or pending is None:
         return None
     return history.cost_usd + reserved + pending
 
@@ -764,13 +771,15 @@ def _stopped_error(max_cost: Decimal) -> BudgetExceededError:
         The error, saying how to continue.
     """
 
-    return BudgetExceededError(
-        f"Stopped before spending more. This run could go over max_cost "
-        f"({format_usd(max_cost)}). Review the estimate with overwrite off before "
-        "raising max_cost. --yes accepts the full plan and allows spending over "
-        "max_cost. In Python, resume with overwrite=False. Set "
-        "allow_over_max_cost=True only if you accept spending over the limit."
-    )._for_display()
+    return for_display(
+        BudgetExceededError(
+            f"Stopped before spending more. This run could go over max_cost "
+            f"({format_usd(max_cost)}). Review the estimate with overwrite off before "
+            "raising max_cost. --yes accepts the full plan and allows spending over "
+            "max_cost. In Python, resume with overwrite=False. Set "
+            "allow_over_max_cost=True only if you accept spending over the limit."
+        )
+    )
 
 
 def _sum_or_none(costs: Sequence[Decimal | None]) -> Decimal | None:
@@ -1188,7 +1197,7 @@ class SpendGuard:
             changed = self.approved()._reprice_ranges(estimate)
             # The next reservation checks the actual request. A separate
             # forecast matters when other changed prices will remain.
-            if changed and len(estimate._work) > 1:
+            if changed and len(planned_work(estimate)) > 1:
                 await self._check_change(
                     estimates=[estimate],
                     reason="Rechecking survey ranges after an answer",
@@ -1406,7 +1415,8 @@ def conditional_schema(schema: StepEstimate, *, config: Config) -> StepEstimate:
         The estimate with its possible extra requests.
     """
 
-    return schema._conditional(
+    return conditional_estimate(
+        schema,
         [Growth.CHANGED_SCHEMA, Growth.PDF_TRANSPORT, Growth.TEXT_FALLBACK],
         verify=config.verify_schema,
     )
@@ -1439,8 +1449,8 @@ def dependent_estimates(
     breaks = planned.get("page_breaks")
     assembly = planned.get("assembly")
     if extraction and extraction.conditions and breaks:
-        breaks = breaks._conditional(
-            [Growth.CHANGED_BREAKS], verify=config.verify_page_breaks
+        breaks = conditional_estimate(
+            breaks, [Growth.CHANGED_BREAKS], verify=config.verify_page_breaks
         )
         planned["page_breaks"] = breaks
 
@@ -1458,11 +1468,13 @@ def dependent_estimates(
                 plain_text=config.plain_text,
             )
         )
-        assembly = assembly._conditional(growth, verify=config.verify_assembly)
+        assembly = conditional_estimate(assembly, growth, verify=config.verify_assembly)
         planned["assembly"] = assembly
         if translation := planned.get("translation"):
-            planned["translation"] = translation._conditional(
-                conditional_batches(config), verify=config.verify_translation
+            planned["translation"] = conditional_estimate(
+                translation,
+                conditional_batches(config),
+                verify=config.verify_translation,
             )
 
     schema = planned.get("schema")
@@ -1471,8 +1483,8 @@ def dependent_estimates(
         planned["schema"] = schema
     projection = planned.get("projection")
     if projection and schema and not schema.reused:
-        planned["projection"] = projection._conditional(
-            [Growth.PROJECTION_WINDOWS], verify=config.verify_projection
+        planned["projection"] = conditional_estimate(
+            projection, [Growth.PROJECTION_WINDOWS], verify=config.verify_projection
         )
     return list(planned.values())
 
@@ -2093,7 +2105,7 @@ def format_accounting(group: AccountingSummary | None, *, folder: bool = False) 
 
     if group is None:
         return "no requests"
-    if not group._incomplete():
+    if not is_incomplete(group):
         return format_usd(
             group.cost_usd,
             requests=None if folder else group.requests,
@@ -2172,10 +2184,12 @@ def outside_plan() -> "SpendDeclinedError":
         The error, with a message that is safe to save in the run record.
     """
 
-    return SpendDeclinedError(
-        "Stopped before a request outside the confirmed plan. "
-        "Resume with overwrite off and review the new estimate before spending."
-    )._for_display()
+    return for_display(
+        SpendDeclinedError(
+            "Stopped before a request outside the confirmed plan. "
+            "Resume with overwrite off and review the new estimate before spending."
+        )
+    )
 
 
 def price_tokens(  # noqa: PLR0913 - expected usage and cache policy
@@ -2277,9 +2291,8 @@ def step_estimate(  # noqa: PLR0913 - the step, its pending work and its setting
         requests_max=planned,
         reused=planned == 0,
         verifier=verify and planned > 0,
-    )._conditional(growth, verify=verify)
-    estimate._work = tuple(work)
-    return estimate
+    )
+    return with_work(conditional_estimate(estimate, growth, verify=verify), work)
 
 
 def survey_estimate(

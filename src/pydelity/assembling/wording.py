@@ -52,6 +52,7 @@ from pydelity.assembling.schemas import (
     TextOnlyPlainVerifierVerdict,
     TranslationCheckResult,
     Unit,
+    language_key,
 )
 from pydelity.assembling.validators import blank_replacement, run_plain_checks
 from pydelity.assembling.validators import check_results as plain_results
@@ -1001,7 +1002,7 @@ def text_key(text: Text, *, base: _Inputs, step: _Step) -> str:
     return fingerprint(
         {
             "inputs": base.model_dump(mode="json", exclude={"texts"}),
-            "language": text._language_key,
+            "language": language_key(text),
             "prompt_sha256": _batch_rules(base, step=step),
             "schema_version": _SCHEMA_VERSIONS[step],
             "step": step,

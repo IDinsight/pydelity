@@ -62,6 +62,7 @@ from pydelity.review import (
     CheckFailure,
     Reason,
     ReviewIssue,
+    with_condition,
 )
 from pydelity.surveying.schemas import ItemKind, ItemRole
 from pydelity.utils.answers import retained_checks
@@ -1969,13 +1970,16 @@ def _failure(  # noqa: PLR0913 - each fact a failure records
         The failure, with no ``left_because``.
     """
 
-    return CheckFailure(
-        details=details,
-        left_because=None,
-        message=f"{check}: {message}",
-        page_index=None if page is None else page.page_index,
-        strict=strict,
-    )._with_condition(condition)
+    return with_condition(
+        CheckFailure(
+            details=details,
+            left_because=None,
+            message=f"{check}: {message}",
+            page_index=None if page is None else page.page_index,
+            strict=strict,
+        ),
+        condition,
+    )
 
 
 def _first_unmatched_row(*, earlier: Sequence[str], later: Sequence[str]) -> int | None:

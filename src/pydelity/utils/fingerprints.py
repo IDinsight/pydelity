@@ -8,6 +8,7 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import InitVar, dataclass, field, replace
 from decimal import Decimal
+from functools import singledispatch
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol, Self
 
 # Third Party Library
@@ -628,7 +629,7 @@ def outcome_hash(output: object) -> str:
         The hash.
     """
 
-    saved_as = getattr(output, "_saved_as", None)
+    saved_as = getattr(output, "saved_as", None)
     if saved_as is None:
         return prompt_hash(output)
     return prompt_hash(TypeAdapter(saved_as).dump_python(output, mode="json"))
@@ -638,6 +639,34 @@ def prompt_hash(*parts: object) -> str:
     """Hash the serialized messages, ordered evidence and rules for one request."""
 
     return fingerprint(to_jsonable_python(parts))
+
+
+@singledispatch
+def recorded_outcomes(file: BaseModel, _origin: FileOrigin) -> list[RecordedOutcome]:
+    """List a saved file's answers and reviews in the order they were requested.
+
+    Each step registers its own files, so the selection rule doesn't need to know
+    which step saved one.
+
+    Parameters
+    ----------
+    file
+        The file's contents.
+    _origin
+        Where the file is saved.
+
+    Returns
+    -------
+    list[RecordedOutcome]
+        The outcomes.
+
+    Raises
+    ------
+    NotImplementedError
+        If no step registered this kind of file.
+    """
+
+    raise NotImplementedError(f"{type(file).__name__} has no recorded outcomes")
 
 
 def same_json(*, other: JsonValue, value: JsonValue) -> bool:

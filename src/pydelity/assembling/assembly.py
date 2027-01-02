@@ -170,7 +170,9 @@ from pydelity.assembling.schemas import (
     TextOnlyPlainAnswer,
     Unit,
     UnresolvedFigure,
+    language_key,
     verifier_outcome,
+    without_texts,
 )
 from pydelity.assembling.wording import (
     CheckedBatch,
@@ -186,8 +188,8 @@ from pydelity.assembling.wording import (
 )
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import AssemblyRequestSize, estimate_assembly
-from pydelity.costs.schemas import Growth, Job, StepEstimate
-from pydelity.errors import AssemblyError
+from pydelity.costs.schemas import Growth, Job, StepEstimate, conditional_estimate
+from pydelity.errors import AssemblyError, for_display
 from pydelity.extracting.extraction import page_file_name
 from pydelity.extracting.rendering import (
     RENDERING_SETTINGS,
@@ -384,15 +386,16 @@ def _apply_plain(
         checks = [
             AssemblyCheckResult.model_validate(check) for check in selected.checks
         ]
-        record = AnswerRecord(
-            checks=checks,
-            file=file,
-            kind=_PLAIN_KIND,
-            page_index=None,
-            target=None,
-            verification=verifier_outcome(answer_file.verification),
-        )._without_texts(
-            {sent.id for sent in answer_file.inputs.texts if sent.key not in used}
+        record = without_texts(
+            AnswerRecord(
+                checks=checks,
+                file=file,
+                kind=_PLAIN_KIND,
+                page_index=None,
+                target=None,
+                verification=verifier_outcome(answer_file.verification),
+            ),
+            {sent.id for sent in answer_file.inputs.texts if sent.key not in used},
         )
         records.append(record)
         issues += batch_issues(
@@ -1807,20 +1810,24 @@ def _read_breaks(
         name = break_file_name(earlier.page_index)
         break_file = breaks.get(earlier.page_index)
         if break_file is None:
-            raise AssemblyError(
-                f"Assembly needs a valid {name}, which is missing or damaged. Run "
-                "pydelity again to verify the page breaks"
-            )._for_display()
+            raise for_display(
+                AssemblyError(
+                    f"Assembly needs a valid {name}, which is missing or damaged. Run "
+                    "pydelity again to verify the page breaks"
+                )
+            )
         inputs = break_file.inputs
         if (
             inputs.earlier.page_file_sha256 != earlier.sha256
             or inputs.later.page_file_sha256 != later.sha256
         ):
-            raise AssemblyError(
-                f"{name} was not made from the current page files of pages "
-                f"{earlier.page_index + 1} and {later.page_index + 1}. Run pydelity "
-                "again to verify the page breaks"
-            )._for_display()
+            raise for_display(
+                AssemblyError(
+                    f"{name} was not made from the current page files of pages "
+                    f"{earlier.page_index + 1} and {later.page_index + 1}. Run "
+                    "pydelity again to verify the page breaks"
+                )
+            )
         found.append(
             _CurrentBreak(
                 break_file=break_file,
@@ -2397,8 +2404,10 @@ class AssemblyPlan:
             plain=[planned.size for planned in self.plain_batches],
         )
         if forecast and any(chain.windowed for chain in chains):
-            return estimate._conditional(
-                [Growth.CHAIN_WINDOWS, Growth.CHANGED_WINDOW], verify=self.verify
+            return conditional_estimate(
+                estimate,
+                [Growth.CHAIN_WINDOWS, Growth.CHANGED_WINDOW],
+                verify=self.verify,
             )
         return estimate
 
@@ -2979,7 +2988,7 @@ def held_key(text: Text) -> str:
         A fingerprint of the text, its runs and its language evidence.
     """
 
-    return prompt_hash(text.text, text.styles, text._language_key)
+    return prompt_hash(text.text, text.styles, language_key(text))
 
 
 def outline_request_size_before_verdicts(

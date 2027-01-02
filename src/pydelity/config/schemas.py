@@ -940,6 +940,12 @@ class ProviderEnv(BaseSettings):
     """``OPENAI_API_KEY``: the key for OpenAI models."""
 
 
+def config_file(config: Config) -> Path | None:
+    """Give the file that the settings were read from, if there was one."""
+
+    return config._config_path
+
+
 def is_language_tag(tag: str) -> bool:
     """Tell whether a string is a valid BCP-47 language tag.
 
@@ -1053,3 +1059,23 @@ def standard_language_tag(tag: str) -> str:
     """
 
     return langcodes.standardize_tag(tag)
+
+
+def with_config_file(config: Config, path: Path | None) -> Config:
+    """Keep the file that new settings were read from, so a run can protect it.
+
+    Parameters
+    ----------
+    config
+        The new settings.
+    path
+        The file, or ``None`` when the settings came from somewhere else.
+
+    Returns
+    -------
+    Config
+        The same settings with their file set.
+    """
+
+    config._config_path = path
+    return config

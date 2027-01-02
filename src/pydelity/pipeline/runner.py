@@ -75,7 +75,7 @@ from pydelity.assembling.chains import unit_texts
 from pydelity.assembling.llm import StepModel as AssemblyStepModel
 from pydelity.assembling.schemas import ChainAnswerFile, ChainWindow, DocumentFile
 from pydelity.config.loading import read_api_key
-from pydelity.config.schemas import Config, parse_pages
+from pydelity.config.schemas import Config, config_file, parse_pages
 from pydelity.costs import accounting
 from pydelity.costs.budget import (
     SUMMARY_LOG_KEY,
@@ -105,6 +105,9 @@ from pydelity.costs.schemas import (
     Growth,
     JobTarget,
     StepEstimate,
+    caller_estimate,
+    conditional_estimate,
+    is_incomplete,
 )
 from pydelity.errors import (
     BudgetExceededError,
@@ -112,6 +115,8 @@ from pydelity.errors import (
     OutputError,
     PdfError,
     PydelityError,
+    display_message,
+    for_display,
 )
 from pydelity.extracting.extraction import (
     FIGURES_FOLDER_NAME,
@@ -596,7 +601,7 @@ def _accounting_warnings(history: Accounting) -> list[WarningItem]:
     """Describe gaps separately from responses whose model has no price."""
 
     items: list[WarningItem] = []
-    if history._incomplete():
+    if is_incomplete(history):
         message = (
             "Spend history is incomplete. "
             f"The output folder has a {format_accounting(history)}."
@@ -633,14 +638,14 @@ def _affected_runs(history: Accounting) -> str:
 
     labels = []
     for run_id, run in history.by_run.items():
-        if not run._incomplete() or not re.fullmatch(
+        if not is_incomplete(run) or not re.fullmatch(
             r"[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}", run_id
         ):
             continue
         steps = ", ".join(
             name
             for name, group in run.by_step.items()
-            if name in _TITLES and group._incomplete()
+            if name in _TITLES and is_incomplete(group)
         )
         labels.append(f"{run_id} ({steps})" if steps else run_id)
     return ", ".join(labels)
@@ -668,7 +673,8 @@ def _after_assembly(plan: AssemblyPlan, *, preview: _Preview) -> list[StepEstima
     if config.translate_to is not None and _TRANSLATION_STEP not in included:
         translation = estimate_translation(config=config, plain=(), translations=())
         estimates.append(
-            translation._conditional(
+            conditional_estimate(
+                translation,
                 [Growth.REMOVED_PAUSE, *conditional_batches(config)],
                 verify=config.verify_translation,
             )
@@ -679,15 +685,17 @@ def _after_assembly(plan: AssemblyPlan, *, preview: _Preview) -> list[StepEstima
         kind = "proposal" if source.schema is None else "mapping"
         schema = estimate_schema(config=config, kind=kind, size=None)
         estimates.append(
-            conditional_schema(schema, config=config)._conditional(
-                [Growth.REMOVED_PAUSE], verify=config.verify_schema
+            conditional_estimate(
+                conditional_schema(schema, config=config),
+                [Growth.REMOVED_PAUSE],
+                verify=config.verify_schema,
             )
         )
     if not config.schema_only and _PROJECTION_STEP not in included:
         projection = estimate_projection(config=config, windows=())
         estimates.append(
-            projection._conditional(
-                [Growth.REMOVED_PAUSE], verify=config.verify_projection
+            conditional_estimate(
+                projection, [Growth.REMOVED_PAUSE], verify=config.verify_projection
             )
         )
     return estimates
@@ -725,8 +733,8 @@ def _after_kept_answers(plan: AssemblyPlan, *, preview: _Preview) -> list[StepEs
         # An outline review can change the schema pack, but translation reads
         # the units themselves. Only decisions and joins can change those texts.
         if plan.decisions_to_send or plan.chains_to_send:
-            estimate = estimate._conditional(
-                conditional_batches(config), verify=config.verify_translation
+            estimate = conditional_estimate(
+                estimate, conditional_batches(config), verify=config.verify_translation
             )
         estimates.append(estimate)
         if config.pause and _new_translations_planned(translation):
@@ -804,8 +812,8 @@ def _after_survey(
     if folder.recover_obscured and any(
         page.evidence.source is not None for page in plan
     ):
-        extraction = extraction._conditional(
-            [Growth.CHANGED_VIEW], verify=config.verify_extraction
+        extraction = conditional_estimate(
+            extraction, [Growth.CHANGED_VIEW], verify=config.verify_extraction
         )
     if config.pause and (to_extract or any(page.rewrite for page in plan)):
         return [extraction]
@@ -904,13 +912,15 @@ async def _ask_before_spending(
     await run.guard.check(check="plan", upper_bound_usd=estimate.expected_usd)
     if not run.guard.allowed and confirm is not None:
         # The caller can keep or edit its copy.
-        shown = estimate._summary()
+        shown = caller_estimate(estimate)
         accepted = await run_in_daemon_thread(lambda: confirm(shown))
         if not accepted:
-            raise SpendDeclinedError(
-                "Stopped before any model request, so nothing was spent. The measured "
-                "facts are saved."
-            )._for_display()
+            raise for_display(
+                SpendDeclinedError(
+                    "Stopped before any model request, so nothing was spent. The "
+                    "measured facts are saved."
+                )
+            )
     run.guard.plan.approve(
         ApprovedWork(
             config=run.config,
@@ -1065,8 +1075,8 @@ def _assembly_before_verdicts(
         ),
     )
     if config.plain_text:
-        estimate = estimate._conditional(
-            [Growth.JOINED_PLAIN], verify=config.verify_assembly
+        estimate = conditional_estimate(
+            estimate, [Growth.JOINED_PLAIN], verify=config.verify_assembly
         )
     return [estimate]
 
@@ -1765,7 +1775,7 @@ def _describe_error(error: BaseException) -> str:
     """
 
     if isinstance(error, PydelityError):
-        return f"{type(error).__name__}: {error._diagnostic}"
+        return f"{type(error).__name__}: {display_message(error)}"
     if isinstance(error, (KeyboardInterrupt, asyncio.CancelledError)):
         return "Interrupted"
     return "Unexpected error"
@@ -2337,7 +2347,7 @@ def _load_result(folder: OutputFolder) -> RunResult:
         and facts is None
         and survey is None
         and not (folder.root / LEDGER_FILE_NAME).exists()
-        and not history._incomplete()
+        and not is_incomplete(history)
     ):
         raise OutputError(
             f"{folder.folder} holds none of {RUN_FILE_NAME}, {FACTS_FILE_NAME}, "
@@ -2730,12 +2740,15 @@ async def _open(
         # Even ledger repair can change a file. Reject invalid pages first.
         selected = _selected_pages(config=config, pdf=pdf) if select_pages else []
         if grant not in (False, pdf.sha256):
-            raise ConfigError(
-                "recover_obscured must match the SHA-256 of the selected PDF"
-            )._for_display()
+            raise for_display(
+                ConfigError(
+                    "recover_obscured must match the SHA-256 of the selected PDF"
+                )
+            )
         inputs = {"PDF": config.pdf}
-        if config._config_path is not None:
-            inputs["configuration"] = config._config_path
+        settings_path = config_file(config)
+        if settings_path is not None:
+            inputs["configuration"] = settings_path
         if config.schema is not None:
             inputs["schema"] = config.schema
         folder = await wait_for_worker(
@@ -2978,9 +2991,9 @@ def _previous_record(folder: OutputFolder) -> RunRecord | None:
     try:
         saved = folder.previous_run(model_type=RunRecord)
     except DamagedFileError:
-        raise OutputError(
-            "Cannot validate prior spend in run.json."
-        )._for_display() from None
+        raise for_display(
+            OutputError("Cannot validate prior spend in run.json.")
+        ) from None
     if saved is None:
         return None
     record, digest = saved
@@ -2988,7 +3001,7 @@ def _previous_record(folder: OutputFolder) -> RunRecord | None:
         record.pdf.sha256 != digest
         or record.settings.get("recover_obscured") is not folder.recover_obscured
     ):
-        raise OutputError("Cannot verify prior spend in run.json.")._for_display()
+        raise for_display(OutputError("Cannot verify prior spend in run.json."))
     return record
 
 
@@ -3583,10 +3596,12 @@ def _selected_pages(*, config: Config, pdf: PdfInfo) -> list[int]:
     ranges = parse_pages(config.pages)
     if ranges[-1][1] > count:
         noun = "page" if count == 1 else "pages"
-        raise ConfigError(
-            f"1 invalid setting:\n- pages: {config.pages} goes past the last page; "
-            f"{pdf.name} has {count} {noun}"
-        )._for_display()
+        raise for_display(
+            ConfigError(
+                f"1 invalid setting:\n- pages: {config.pages} goes past the last page; "
+                f"{pdf.name} has {count} {noun}"
+            )
+        )
     return [index for first, last in ranges for index in range(first - 1, last)]
 
 
@@ -4010,15 +4025,19 @@ def _translation_before_document(preview: _Preview) -> list[StepEstimate]:
     if config.translate_to is None:
         return []
     return [
-        estimate_translation(
-            config=config,
-            plain=translation_plain_request_sizes_before_document(
-                config=config, facts=facts.facts
+        conditional_estimate(
+            estimate_translation(
+                config=config,
+                plain=translation_plain_request_sizes_before_document(
+                    config=config, facts=facts.facts
+                ),
+                translations=translation_request_sizes_before_document(
+                    config=config, facts=facts.facts
+                ),
             ),
-            translations=translation_request_sizes_before_document(
-                config=config, facts=facts.facts
-            ),
-        )._conditional(conditional_batches(config), verify=config.verify_translation)
+            conditional_batches(config),
+            verify=config.verify_translation,
+        )
     ]
 
 
@@ -4332,7 +4351,7 @@ async def run_estimate(
                 pages={}, preview=preview, survey=None, to_extract=opened.selected
             )
         estimate = _estimate_cost(config=config, journal=opened.journal, steps=steps)
-        return estimate._summary()
+        return caller_estimate(estimate)
 
 
 async def run_extraction_step(
@@ -4892,10 +4911,12 @@ async def run_translation_step(
     """
 
     if config.translate_to is None:
-        raise ConfigError(
-            "1 invalid setting:\n- translate_to: not set; translation needs the "
-            'language to translate into, as a BCP-47 tag such as "fr"'
-        )._for_display()
+        raise for_display(
+            ConfigError(
+                "1 invalid setting:\n- translate_to: not set; translation needs the "
+                'language to translate into, as a BCP-47 tag such as "fr"'
+            )
+        )
     async with _open_run(
         config=config,
         decide_over_max_cost=decide_over_max_cost,

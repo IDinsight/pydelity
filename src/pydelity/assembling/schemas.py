@@ -70,6 +70,7 @@ from pydelity.utils.fingerprints import (
     RequestInputs,
     SavedInputs,
     prompt_hash,
+    recorded_outcomes,
 )
 from pydelity.verifying.schemas import BreakCheckResult, BreakPage, BreakVerdict
 
@@ -484,40 +485,6 @@ class AnswerRecord(_Output):
     verification: RejectedCorrection | VerifierOutcome | None
     """What the step's verifier made of the answer, or ``None`` when no verifier
     reviewed it."""
-
-    def _without_texts(self, omitted: set[str]) -> Self:
-        """Limit a batch summary to texts in use while preserving the verdict."""
-
-        if not omitted:
-            return self
-        checks = []
-        for check in self.checks:
-            failures = [
-                failure
-                for failure in check.failures
-                if str(failure.details.get("id")) not in omitted
-            ]
-            checks.append(
-                check.model_copy(update={"failures": failures, "passed": not failures})
-            )
-        review = self.verification
-        if review is not None:
-            problems = [
-                problem for problem in review.problems if problem.ref not in omitted
-            ]
-            failed = []
-            for result in review.correction_failures:
-                remaining = [
-                    failure
-                    for failure in result.failures
-                    if str(failure.details.get("id")) not in omitted
-                ]
-                if remaining:
-                    failed.append(result.model_copy(update={"failures": remaining}))
-            review = review.model_copy(
-                update={"correction_failures": failed, "problems": problems}
-            )
-        return self.model_copy(update={"checks": checks, "verification": review})
 
     @model_validator(mode="before")
     @classmethod
@@ -938,6 +905,9 @@ class ChainAnswerFile(_Output):
         return outcomes
 
 
+recorded_outcomes.register(ChainAnswerFile, ChainAnswerFile._outcomes)
+
+
 class ContainerPiece(_Output):
     """One page's part of a document container."""
 
@@ -1071,6 +1041,9 @@ class DecisionAnswerFile(_Output):
             name=origin.name,
         )
         return [decided, *decided.reviews(self.verification)]
+
+
+recorded_outcomes.register(DecisionAnswerFile, DecisionAnswerFile._outcomes)
 
 
 class DocumentContainer(_Output):
@@ -1287,6 +1260,9 @@ class OutlineAnswerFile(_Output):
         return document_outcomes(self, agent="outliner", origin=origin, step="assembly")
 
 
+recorded_outcomes.register(OutlineAnswerFile, OutlineAnswerFile._outcomes)
+
+
 class PlainText(_Output):
     """One text's plain version."""
 
@@ -1428,6 +1404,9 @@ class PlainAnswerFile(_Output):
         return wording_outcomes(self, agent="simplifier", origin=origin)
 
 
+recorded_outcomes.register(PlainAnswerFile, PlainAnswerFile._outcomes)
+
+
 class Source(_Output):
     """The page content a list entry or table cell was copied from."""
 
@@ -1485,21 +1464,6 @@ class Text(_Output):
 
     translation_styles: list[StyleRun]
     """The runs of ``translation``; empty when it is ``None`` or has no style."""
-
-    @property
-    def _batch_language(self) -> str | None:
-        """Give the request a single tag only when it describes every source."""
-
-        key = self._language_key
-        return key if isinstance(key, str) else None
-
-    @property
-    def _language_key(self) -> str | tuple[str | None, ...] | None:
-        """Share answers for one common tag and distinguish mixed sources in order."""
-
-        if len(set(self.source_languages)) == 1:
-            return self.source_languages[0]
-        return tuple(self.source_languages)
 
 
 class UnitCell(_Output):
@@ -1861,7 +1825,7 @@ class TextOnlyPlainText(PlainText):
 class TextOnlyPlainAnswer(PlainAnswer):
     """The plain versions of a batch of texts."""
 
-    _saved_as: ClassVar[type[BaseModel]] = PlainAnswer
+    saved_as: ClassVar[type[BaseModel]] = PlainAnswer
 
     texts: list[TextOnlyPlainText] = described(  # ty: ignore[incompatible-attribute-override]
         PlainAnswer, "texts"
@@ -1871,11 +1835,18 @@ class TextOnlyPlainAnswer(PlainAnswer):
 class TextOnlyPlainVerifierVerdict(PlainVerifierVerdict):
     """The verifier's verdict on a batch of plain versions."""
 
-    _saved_as: ClassVar[type[BaseModel]] = PlainVerifierVerdict
+    saved_as: ClassVar[type[BaseModel]] = PlainVerifierVerdict
 
     corrected: TextOnlyPlainAnswer | None = described(  # ty: ignore[incompatible-mutable-override]
         PlainVerifierVerdict, "corrected"
     )
+
+
+def batch_language(text: Text) -> str | None:
+    """Give the request a single tag only when it describes every source."""
+
+    key = language_key(text)
+    return key if isinstance(key, str) else None
 
 
 def document_outcomes(
@@ -1944,6 +1915,14 @@ def document_outcomes(
     ]
 
 
+def language_key(text: Text) -> str | tuple[str | None, ...] | None:
+    """Share answers for one common tag and distinguish mixed sources in order."""
+
+    if len(set(text.source_languages)) == 1:
+        return text.source_languages[0]
+    return tuple(text.source_languages)
+
+
 def verifier_outcome(
     verification: "AnswerVerification | RejectedCorrection | None",
 ) -> "VerifierOutcome | None":
@@ -1995,6 +1974,54 @@ def window_review(data: dict[str, object]) -> dict[str, object]:
     if "rejected_correction" in review:
         return {**data, "verification": RejectedCorrection.model_validate(review)}
     return {**data, "verification": review}
+
+
+def without_texts(record: AnswerRecord, omitted: set[str]) -> AnswerRecord:
+    """Limit a batch summary to texts in use while preserving the verdict.
+
+    Parameters
+    ----------
+    record
+        The summary of the batch's answer.
+    omitted
+        The IDs of the batch's texts that the output doesn't use.
+
+    Returns
+    -------
+    AnswerRecord
+        The summary without those texts' failures and problems.
+    """
+
+    if not omitted:
+        return record
+    checks = []
+    for check in record.checks:
+        failures = [
+            failure
+            for failure in check.failures
+            if str(failure.details.get("id")) not in omitted
+        ]
+        checks.append(
+            check.model_copy(update={"failures": failures, "passed": not failures})
+        )
+    review = record.verification
+    if review is not None:
+        problems = [
+            problem for problem in review.problems if problem.ref not in omitted
+        ]
+        failed = []
+        for result in review.correction_failures:
+            remaining = [
+                failure
+                for failure in result.failures
+                if str(failure.details.get("id")) not in omitted
+            ]
+            if remaining:
+                failed.append(result.model_copy(update={"failures": remaining}))
+        review = review.model_copy(
+            update={"correction_failures": failed, "problems": problems}
+        )
+    return record.model_copy(update={"checks": checks, "verification": review})
 
 
 def wording_outcomes(
