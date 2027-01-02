@@ -6,8 +6,9 @@ Cycle: simplify-pydelity-architectural-20261231T122338Z-d32f8ca1
 # Development Plan
 
 `Cycle`: `simplify-pydelity-architectural-20261231T122338Z-d32f8ca1` `Mode`:
-`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `COMPLETE`
-`Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`: `NONE`
+`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
+`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
+`Current Increment`: `NONE`
 
 ## Implementation Contract
 
@@ -520,7 +521,7 @@ Results on 2026-12-31, run from the repository root:
 
 ### DEV-007 — Read a page-break verdict one way
 
-`Status`: `DONE` `Depends On`: `DEV-004`, `DEV-005` `Acceptance`: `AC-009`,
+`Status`: `PENDING` `Depends On`: `DEV-004`, `DEV-005` `Acceptance`: `AC-009`,
 `AC-011`, `AC-013`, `AC-015`, `AC-016`, `AC-021`, `AC-022`
 
 **Goal**
@@ -1111,9 +1112,9 @@ assumes the choice was about the answer files, as the question was.
 - Accepted differences from 0.11.0 besides the page-break decisions. None sends
   more requests.
   - After files were copied in from another folder, the warning about a verdict
-    says what is wrong with it, and `document.json` gets a warning too. The
-    outputs guide promises `damaged_output` for every changed file that is made
-    again.
+    says what is wrong with it. 0.11.0 gave only the file's name when the file
+    could be read. The code, the file it names and the number of warnings are
+    the same. The guides promise those and not the wording.
   - When an image that pydelity didn't write is in the way, a run stops before
     it changes any file. 0.11.0 first rewrote the pages before that one. The
     design asks for this check before any change.
@@ -1267,9 +1268,78 @@ to `api.py` and `pipeline/runner.py`:
   hold for power failures, Windows, the wheel and the docs build.
 - No existing test covers these errors. `AC-024` asks for permanent ones.
 
+Corrections after the second verification:
+
+- `load` left out a projection file that holds a bare `NaN`, `Infinity` or
+  `-Infinity`. Pydantic's parser takes these three words as numbers, so the file
+  counted as well formed. `parse_model` in `utils/files.py` now also parses the
+  text with them turned off for `domain.json` and `domain_coverage.json`. Quoted
+  words and large numbers such as `1e999` are still accepted.
+- The other saved files are still left out when they hold such a word, as in
+  0.11.0. `AC-013` approves the named error for the projection pair only.
+  pydelity never writes these words itself.
+- The folder decodes each saved JSON file once per call and keeps the model, or
+  what is wrong with it, and the digest. The bytes are dropped after that. For a
+  file that the call wrote itself it keeps only the digest, and reads the file
+  back if a step asks for its model.
+- `plan_write` no longer repeats its own check. Links and supplied inputs are
+  compared once for each path in a call, and its file status is still read
+  before every write. Temporary files have new random names and are opened so
+  that an existing file is never replaced, so they aren't checked again.
+- The warning about `document.json` on a failed run is gone. Assembly gave it
+  before it had made a new document. It now leaves the warning to the save when
+  the pages behind the document are new, as 0.11.0 does.
+- `domain.json` is saved before `domain_coverage.json`, so their two warnings
+  come in the same order as in 0.11.0.
+
+Results on 2027-01-02 on the final source, `480a57c` plus the uncommitted
+changes to `assembling/assembly.py`, `pipeline/current.py`,
+`pipeline/runner.py`, `projecting/projection.py`, `surveying/facts.py`,
+`surveying/survey.py` and `utils/files.py`:
+
+- The full suite gave 735 passed on Python 3.13.9 and on 3.14.10, including
+  Tester's test of a bare `NaN`. 125 doctests passed with 1 skipped on each.
+  Ruff, ty and interrogate passed on `examples`, `scripts`, `src` and `tests`.
+  After the later change to the order of the pair, Ruff and ty ran again on
+  `src` only.
+- `damage.py` now also puts the three words, bare and quoted, in each of ten
+  saved files. It covers 311 cases on each version, and 121 differ from 0.11.0.
+  All of those have a malformed projection file, and the error names it. Run it
+  in one process for each version, because parallel workers overwrite each
+  other's results.
+- On a made-up `project` of the scanned fixture, the folder held no bytes at the
+  end (15 buffers and 244,903 bytes before). Links were checked 107 times (234
+  before) and destinations 100 times (158 before), three of them for
+  `domain.json` (4 before). It compared no file with the supplied inputs by
+  identity (47 times before). `load` decoded each file once, also in a damaged
+  folder.
+- With a temporary check that fails when a step changes a model the folder
+  keeps, all 728 tests in `tests/pydelity` passed. This ran before the change to
+  the order of the pair.
+- `stops.py` passed all 96 of its tests in one part.
+- `compare.py behavior --ignore current.json` covered 2,875 tests and cases,
+  18,951 public calls, 61,526 requests, 652,156 files and 3,055 loaded folders.
+  1,996 differences from 0.11.0 are accepted, against 1,979 before. 1,898 follow
+  from the page-break decisions in `DEV-007`. The other 98 are:
+  - 41 in the three copied-folder cases. All come from the wording of the
+    verdict warning described under Implementation Notes. The `document.json`
+    warnings and the order of the pair's warnings now match.
+  - 34 in the eight tests and cases that read or repair a malformed projection
+    file. 18 of them are in Tester's three newest tests, which 0.11.0 fails.
+  - 15 where an image that pydelity didn't write stops a run before any change.
+  - 8 in the content of `current.json`, in the case that reaches it through a
+    link.
+- `compare.py resources` gives the same counts as before, except that a W-9
+  first run saves 797,223 bytes of index, 474 more than listed above. For 20
+  blank pages, first run 2.95 s, unchanged rerun 1.59 s and `load` 0.12 s. In
+  the same run 0.11.0 took 8.57 s, 1.68 s and 0.21 s.
+- `compare.py code`: 54,313 code lines against 57,831 in 0.11.0.
+- Not checked: the limits listed above for power failures, Windows, the wheel
+  and the docs build.
+
 ### DEV-013 — Remove what is left over and measure the result
 
-`Status`: `DONE` `Depends On`: `DEV-012` `Acceptance`: `AC-005`, `AC-006`,
+`Status`: `PENDING` `Depends On`: `DEV-012` `Acceptance`: `AC-005`, `AC-006`,
 `AC-010`, `AC-011`, `AC-012`, `AC-013`, `AC-014`, `AC-021`, `AC-023`, `AC-025`
 
 **Goal**
@@ -1474,3 +1544,21 @@ Resumed and finished on 2027-01-02. The corrected rule differs from 0.11.0 for
 malformed projection files only, so `load` changed there. `DEV-012` has the
 results. The scope, the context and `test_api.py` are unchanged since this
 entry.
+
+### Corrections after the second verification
+
+Tester's report at `480a57c` has five open findings for Developer. They are
+corrections within the approved plan, so the plan needs no new approval. Each
+reopened step covers its findings, in this order:
+
+1. `DEV-012`: `load` leaves out a projection file that holds a bare `NaN`, which
+   is the active recovery frame. Saved JSON is decoded more than once and its
+   bytes are kept, and `plan_write` checks one path twice. Files copied without
+   their index give a warning on a failed run that 0.11.0 doesn't give.
+2. `DEV-007`: one `run_checks` call resolves the same marker places and box
+   links twice.
+3. `DEV-013`: private members are still used across modules, which the design
+   doesn't allow.
+
+When all three are `DONE`, set the plan to `COMPLETE`, run check, pop frame 1
+and resume `TESTING`.

@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from stat import S_ISDIR
 from threading import RLock
+from types import MappingProxyType
 from typing import Annotated, Self
 
 # Third Party Library
@@ -224,12 +225,20 @@ class _Index(BaseModel):
             found |= more
 
 
-@dataclass(frozen=True)
+@dataclass(kw_only=True)
 class _Content:
-    """A file as this call read or wrote it. An image keeps only its digest."""
+    """A file as this call read or wrote it.
 
-    data: bytes = field(repr=False)
+    A JSON file's bytes are kept until they are decoded, and then only the model or the
+    damage found in them. Any other file, and one that this call wrote, keeps only its
+    digest.
+    """
+
+    damage: str | None = None
+    data: bytes | None = field(default=None, repr=False)
+    model: BaseModel | None = field(default=None, repr=False)
     sha256: str
+    written: bool = False
 
 
 @dataclass(frozen=True)
@@ -273,10 +282,8 @@ class Saved[ModelT: BaseModel]:
 
     Attributes
     ----------
-    data
-        The file's bytes.
     model
-        The file's contents.
+        The file's contents. Every reader in this call gets this same object.
     name
         The file's name in the folder.
     pdf_sha256
@@ -287,7 +294,6 @@ class Saved[ModelT: BaseModel]:
         Whether the folder holds recovered content.
     """
 
-    data: bytes = field(repr=False)
     model: ModelT
     name: str
     pdf_sha256: str
@@ -347,7 +353,12 @@ class OutputFolder:
     _inputs: list[InputFile] = field(default_factory=list, repr=False)
     _inspecting: bool = False
     _lock: RLock = field(default_factory=RLock, repr=False)
+    # The results that a reader could see when this call opened the folder.
+    _opened: Collection[str] = ()
     _remnants: list[Path] = field(default_factory=list, repr=False)
+    # Paths that stay in the folder and are none of the caller's files. A file that this
+    # call puts there is new, so a later write needs no second comparison.
+    _separate: set[Path] = field(default_factory=set, repr=False)
     _uncertain: set[Path] = field(default_factory=set)
     _unfinished: list[Path] = field(default_factory=list)
     # The bytes of each index as last read or saved. An equal one is not saved again.
@@ -368,6 +379,8 @@ class OutputFolder:
             )
             return
         index, self._written[folder] = saved
+        if folder == self.folder:
+            self._opened = index.outputs
         if index.pending_writes:
             # The names still belong to the PDF that they were written for.
             resolved = self._resolve(index, folder=folder)
@@ -432,15 +445,27 @@ class OutputFolder:
     ) -> os.stat_result | None:
         """Refuse links, paths outside the folder and the caller's own files."""
 
-        files.reject_link(path)
-        if path.resolve() != path or not path.is_relative_to(self.root):
-            raise OutputError(
-                "An output path leaves its selected folder."
-            )._for_display()
-        stat = files.path_status(path)
-        for source in self._inputs:
-            if not source._is(path, stat=stat):
-                continue
+        if path in self._separate:
+            stat = files.path_status(path)
+        else:
+            files.reject_link(path)
+            if path.resolve() != path or not path.is_relative_to(self.root):
+                raise OutputError(
+                    "An output path leaves its selected folder."
+                )._for_display()
+            stat = files.path_status(path)
+            self._check_inputs(path, planning=planning, stat=stat)
+        if planning and stat is not None and not files.single_file(stat):
+            raise OutputError("An output requires an independent file.")._for_display()
+        return stat
+
+    def _check_inputs(
+        self, path: Path, *, planning: bool, stat: os.stat_result | None
+    ) -> None:
+        """Refuse a path that is one of the caller's own files."""
+
+        sources = [source for source in self._inputs if source._is(path, stat=stat)]
+        for source in sources:
             # The caller can pass this folder's own proposal as the schema. Reading it
             # is fine, but a write must not replace it.
             if path == self.folder / _PROPOSAL and (
@@ -452,9 +477,8 @@ class OutputFolder:
                 f"The {source.label} conflicts with an output path. "
                 "Choose a separate output folder."
             )._for_display()
-        if planning and stat is not None and not files.single_file(stat):
-            raise OutputError("An output requires an independent file.")._for_display()
-        return stat
+        if not sources:
+            self._separate.add(path)
 
     def _check_write(self, name: str, *, folder: Path) -> None:
         """Refuse to replace a file that pydelity does not recognize."""
@@ -500,28 +524,28 @@ class OutputFolder:
 
     def _commit(
         self,
-        changes: Mapping[str, tuple[bytes, _Owned]],
+        records: Mapping[str, _Owned],
         *,
+        data: Mapping[str, bytes] = MappingProxyType({}),
         folder: Path,
         hidden: Collection[str] = (),
         shown: Collection[str] = (),
     ) -> None:
         """Install changed files, then show the finished results in one save."""
 
-        for name in changes:
+        for name in records:
             self._check_write(name, folder=folder)
         index = self._indexes[folder]
         # Files that are saved together are replaced together. If a run stopped after
         # one of them, its new record could otherwise meet the other's earlier version.
         changed = any(
-            index.digest(name) != _sha256(owned)
-            or self._content(_sha256(owned), path=folder / name) is None
-            for name, (_, owned) in changes.items()
+            index.digest(name) != _sha256(records[name])
+            or self._content(_sha256(records[name]), path=folder / name) is None
+            for name in data
         )
-        writes = changes if changed else {}
+        writes = {name: (data[name], records[name]) for name in data if changed}
         outputs = set(index.outputs) - index.with_dependents({*hidden, *writes})
         finished = sorted(outputs.union(shown))
-        records = {name: owned for name, (_, owned) in changes.items()}
         _check_links(names=shown, outputs=finished, records=records)
         if _REPORT not in finished:
             index = self._without_report(index, folder=folder)
@@ -536,7 +560,7 @@ class OutputFolder:
                 index.model_copy(
                     update={
                         "outputs": finished,
-                        "owned_files": index.owned_files | records,
+                        "owned_files": index.owned_files | dict(records),
                     }
                 ),
                 folder=folder,
@@ -557,6 +581,35 @@ class OutputFolder:
         if content is None or expected is None or content.sha256 != expected:
             return None
         return content
+
+    def _decoded[ModelT: BaseModel](
+        self, content: _Content, *, model_type: type[ModelT], path: Path
+    ) -> ModelT:
+        """Decode a file once for this call, then drop its bytes."""
+
+        with self._lock:
+            if content.model is None and content.damage is None:
+                data = content.data
+                if data is None:
+                    # This call wrote the file and kept only its digest.
+                    data = self._read_bytes(path) or b""
+                try:
+                    content.model = files.parse_model(
+                        data,
+                        # `load` names these two files if they are not valid JSON. It
+                        # only leaves out another changed file that holds a NaN.
+                        allow_nan=path.name not in _PAIR,
+                        model_type=model_type,
+                        name=path.name,
+                    )
+                except files.DamagedFileError as error:
+                    content.damage = str(error)
+                content.data = None
+        if content.damage is not None:
+            raise files.DamagedFileError(content.damage)
+        if not isinstance(content.model, model_type):
+            raise TypeError(f"{path.name} was decoded as another model")
+        return content.model
 
     def _delete(self, names: Mapping[str, str]) -> list[str]:
         """Withdraw files together, then delete the ones that match their digests."""
@@ -612,7 +665,6 @@ class OutputFolder:
                 self._warn_changed(name, index=index, path=folder / name)
                 temporary = files.temporary_path(folder / name)
                 self._make_folder(temporary.parent)
-                self._check_destination(temporary)
                 files.write_new(data=data, path=temporary)
                 staged[temporary] = name
             pending = {
@@ -636,9 +688,11 @@ class OutputFolder:
                     temporary.unlink(missing_ok=True)
             raise
         for temporary, name in staged.items():
-            data, owned = writes[name]
-            self._rename(folder=folder, path=folder / name, temporary=temporary)
-            self._remember(data, path=folder / name, sha256=_sha256(owned))
+            path = folder / name
+            self._rename(folder=folder, path=path, temporary=temporary)
+            self._contents[path] = _Content(
+                sha256=_sha256(writes[name][1]), written=True
+            )
 
     def _make_folder(self, folder: Path) -> None:
         """Create a folder and the ones above it, up to the main folder."""
@@ -687,21 +741,32 @@ class OutputFolder:
         with self._lock:
             if path in self._contents:
                 return self._contents[path]
-            place = path
-            while place not in (self.folder, self.root):
-                files.reject_link(place)
-                place = place.parent
-            try:
-                data = files.checked_bytes(path)
-            except FileNotFoundError:
+            data = self._read_bytes(path)
+            if data is None:
                 return None
-            except OSError:
-                if self._inspecting and path.name not in (_NEUTRAL[0], _RUN):
-                    return None
-                raise OutputError(
-                    "Cannot verify the selected output file."
-                )._for_display() from None
-            return self._remember(data, path=path, sha256=files.digest(data))
+            content = _Content(
+                data=data if path.suffix == ".json" else None, sha256=files.digest(data)
+            )
+            self._contents[path] = content
+            return content
+
+    def _read_bytes(self, path: Path) -> bytes | None:
+        """Read a file that no link leads to, or return None when it is left out."""
+
+        place = path
+        while place not in (self.folder, self.root):
+            files.reject_link(place)
+            place = place.parent
+        try:
+            return files.checked_bytes(path)
+        except FileNotFoundError:
+            return None
+        except OSError:
+            if self._inspecting and path.name not in (_NEUTRAL[0], _RUN):
+                return None
+            raise OutputError(
+                "Cannot verify the selected output file."
+            )._for_display() from None
 
     def _rebound(
         self, basis: Basis, *, name: str, record: OutputRecord
@@ -742,13 +807,6 @@ class OutputFolder:
             sha256=sha256,
             translation=dict(basis.translation or {}),
         )
-
-    def _remember(self, data: bytes, *, path: Path, sha256: str) -> _Content:
-        """Keep a file's contents for later reads in this call."""
-
-        content = _Content(data=data if path.suffix == ".json" else b"", sha256=sha256)
-        self._contents[path] = content
-        return content
 
     def _rename(self, *, folder: Path, path: Path, temporary: Path) -> None:
         """Move a finished file into place, and wait until its new name is on disk."""
@@ -805,7 +863,6 @@ class OutputFolder:
             path = folder / _INDEX
             self._check_destination(path)
             temporary = files.temporary_path(path)
-            self._check_destination(temporary)
             files.write_new(data=data, path=temporary)
             self._rename(folder=folder, path=path, temporary=temporary)
             self._written[folder] = data
@@ -820,15 +877,16 @@ class OutputFolder:
     ) -> None:
         """Save results that become visible together."""
 
-        changes = {
-            name: (data, self._record(basis, data=data, folder=folder, name=name))
+        records = {
+            name: self._record(basis, data=data, folder=folder, name=name)
             for name, (data, basis) in results.items()
         }
         self._commit(
-            changes,
+            records,
+            data={name: data for name, (data, _) in results.items()},
             folder=folder,
-            hidden=changes if hold else (),
-            shown=() if hold else changes,
+            hidden=records if hold else (),
+            shown=() if hold else records,
         )
 
     def _unlink(self, paths: Sequence[Path]) -> None:
@@ -1155,6 +1213,30 @@ class OutputFolder:
             recover_obscured=index.recover_obscured,
         )
 
+    def outdated(self, name: str) -> bool:
+        """Say whether a saved result's inputs have changed since it was made.
+
+        Parameters
+        ----------
+        name
+            The result's name in the folder.
+
+        Returns
+        -------
+        bool
+            Whether an earlier call had withdrawn the result, or this call replaced a
+            file that it was made from. False when there is no record.
+        """
+
+        record = self.record(name)
+        if record is None:
+            return False
+        return name not in self._opened or any(
+            (content := self._contents.get(self.folder / item)) is not None
+            and content.written
+            for item in record.dependencies
+        )
+
     @property
     def outputs(self) -> list[str]:
         """Return the names of the results that a reader can see."""
@@ -1191,7 +1273,6 @@ class OutputFolder:
 
         with self._lock:
             self._check_write(name, folder=self.folder)
-            self._check_destination(self.folder / name, planning=True)
 
     def prepare(self) -> list[Path]:
         """Create the folder and finish what an interrupted call left.
@@ -1212,16 +1293,25 @@ class OutputFolder:
             self._unlink(removed)
             return removed
 
-    def previous_run(self) -> tuple[bytes, str] | None:
+    def previous_run[ModelT: BaseModel](
+        self, *, model_type: type[ModelT]
+    ) -> tuple[ModelT, str] | None:
         """Read the last run record, including one written for another PDF.
+
+        Parameters
+        ----------
+        model_type
+            The model of the file.
 
         Returns
         -------
-        tuple[bytes, str] | None
-            The file and its PDF's digest, or None when there is no intact record.
+        tuple[ModelT, str] | None
+            The record and its PDF's digest, or None when there is no intact record.
 
         Raises
         ------
+        DamagedFileError
+            If the file does not match its model.
         OutputError
             If a recovered folder holds another PDF's record, or the file cannot be
             read.
@@ -1232,13 +1322,17 @@ class OutputFolder:
             return None
         if self.recover_obscured and record.pdf_sha256 != self.pdf_sha256:
             raise OutputError("Cannot verify prior spend in run.json.")._for_display()
+        path = self.folder / _RUN
         try:
-            content = self._content(record.sha256, path=self.folder / _RUN)
+            content = self._content(record.sha256, path=path)
         except OSError:
             raise OutputError(
                 "Cannot read prior spend from run.json."
             )._for_display() from None
-        return None if content is None else (content.data, record.pdf_sha256)
+        if content is None:
+            return None
+        model = self._decoded(content, model_type=model_type, path=path)
+        return model, record.pdf_sha256
 
     def problem[ModelT: BaseModel](
         self, name: str, *, model_type: type[ModelT], shared: bool = False
@@ -1267,17 +1361,17 @@ class OutputFolder:
         record = index.record(name)
         if record is None or (self._inspecting and name not in index.outputs):
             return None
-        content = self._read(folder / name)
+        path = folder / name
+        content = self._read(path)
         if content is None:
             return None
-        label = Path(name).name
         try:
-            files.parse_model(content.data, model_type=model_type, name=label)
+            self._decoded(content, model_type=model_type, path=path)
         except files.DamagedFileError as error:
             return str(error)
         if self._inspecting or content.sha256 == record.sha256:
             return None
-        return f"{label} differs from its recorded write"
+        return f"{path.name} differs from its recorded write"
 
     def record(self, name: str) -> OutputRecord | None:
         """Return what ``current.json`` keeps about a result, shown or not.
@@ -1432,7 +1526,9 @@ class OutputFolder:
 
         data = files.model_bytes(uploads)
         with self._lock:
-            self._commit({_UPLOADS: (data, files.digest(data))}, folder=self.root)
+            self._commit(
+                {_UPLOADS: files.digest(data)}, data={_UPLOADS: data}, folder=self.root
+            )
 
     def saved[ModelT: BaseModel](
         self, name: str, *, model_type: type[ModelT], shared: bool = False
@@ -1459,15 +1555,15 @@ class OutputFolder:
         record = index.record(name)
         if record is None or (self._inspecting and name not in index.outputs):
             return None
-        content = self._content(record.sha256, path=folder / name)
+        path = folder / name
+        content = self._content(record.sha256, path=path)
         if content is None:
             return None
         try:
-            model = files.parse_model(content.data, model_type=model_type, name=name)
+            model = self._decoded(content, model_type=model_type, path=path)
         except files.DamagedFileError:
             return None
         return Saved(
-            data=content.data,
             model=model,
             name=name,
             pdf_sha256=index.pdf_sha256,
@@ -1491,7 +1587,7 @@ class OutputFolder:
 
         with self._lock:
             index = self._indexes[self.folder]
-            changes: dict[str, tuple[bytes, _Owned]] = {}
+            records: dict[str, _Owned] = {}
             for name, basis in results.items():
                 if basis is None:
                     continue
@@ -1501,15 +1597,12 @@ class OutputFolder:
                     raise OutputError(
                         f"Cannot verify the saved inputs for {name}."
                     )._for_display()
-                changes[name] = (
-                    content.data,
-                    self._rebound(basis, name=name, record=record),
-                )
+                records[name] = self._rebound(basis, name=name, record=record)
             hidden = {name for name, basis in results.items() if basis is None}
             hidden.intersection_update(index.outputs)
             if not hidden and not any(
                 name not in index.outputs or index.owned_files[name] != record
-                for name, (_, record) in changes.items()
+                for name, record in records.items()
             ):
                 return
             run = index.record(_RUN)
@@ -1518,7 +1611,7 @@ class OutputFolder:
                 # record of a run in progress lists no files yet. It stays, or a crash
                 # would leave no record.
                 hidden.add(_RUN)
-            self._commit(changes, folder=self.folder, hidden=hidden, shown=changes)
+            self._commit(records, folder=self.folder, hidden=hidden, shown=records)
 
     @property
     def uncertain(self) -> bool:
@@ -1545,12 +1638,13 @@ class OutputFolder:
             If the file cannot be read or differs from what pydelity wrote.
         """
 
-        content = self._read(self.root / _UPLOADS)
+        path = self.root / _UPLOADS
+        content = self._read(path)
         if content is None:
             return None
         if self._indexes[self.root].digest(_UPLOADS) != content.sha256:
             raise files.DamagedFileError(f"{_UPLOADS} differs from its recorded write")
-        return files.parse_model(content.data, model_type=model_type, name=_UPLOADS)
+        return self._decoded(content, model_type=model_type, path=path)
 
     def withdraw(self, names: Collection[str]) -> None:
         """Hide results and everything made from them.

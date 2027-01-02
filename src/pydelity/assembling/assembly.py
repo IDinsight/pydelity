@@ -1923,8 +1923,12 @@ def _saved_document(folder: OutputFolder, *, quiet: bool) -> DocumentFile | None
     saved = folder.saved(DOCUMENT_FILE_NAME, model_type=DocumentFile)
     if saved is not None:
         return saved.model
+    if quiet or folder.outdated(DOCUMENT_FILE_NAME):
+        # New pages need a new document anyway. Saving it gives the warning, because
+        # the run can still stop before it makes the document again.
+        return None
     damage = folder.problem(DOCUMENT_FILE_NAME, model_type=DocumentFile)
-    if damage is not None and not quiet:
+    if damage is not None:
         warn(
             f"{damage}; assembling the document again",
             code="damaged_output",

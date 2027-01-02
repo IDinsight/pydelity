@@ -55,7 +55,7 @@ from pathlib import Path
 
 # Third Party Library
 from loguru import logger
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
 # Package Library
 from pydelity.assembling.assembly import (
@@ -222,6 +222,7 @@ from pydelity.utils.coroutines import (
     wait_for_worker,
     warn,
 )
+from pydelity.utils.files import DamagedFileError
 from pydelity.utils.fingerprints import fingerprint
 from pydelity.utils.pdf import PdfInfo, PdfSnapshot, read_snapshot
 from pydelity.verifying.llm import StepModel as BreakStepModel
@@ -2974,16 +2975,15 @@ def _prepare_ledger(folder: OutputFolder, *, repair: bool) -> accounting.Journal
 def _previous_record(folder: OutputFolder) -> RunRecord | None:
     """Validate the saved run against its own PDF and permission before reuse."""
 
-    saved = folder.previous_run()
-    if saved is None:
-        return None
-    data, digest = saved
     try:
-        record = RunRecord.model_validate_json(data)
-    except ValidationError:
+        saved = folder.previous_run(model_type=RunRecord)
+    except DamagedFileError:
         raise OutputError(
             "Cannot validate prior spend in run.json."
         )._for_display() from None
+    if saved is None:
+        return None
+    record, digest = saved
     if (
         record.pdf.sha256 != digest
         or record.settings.get("recover_obscured") is not folder.recover_obscured

@@ -17,6 +17,7 @@ from stat import S_ISDIR, S_ISREG
 
 # Third Party Library
 from pydantic import BaseModel, ValidationError
+from pydantic_core import from_json
 
 # Package Library
 from pydelity.errors import OutputError
@@ -195,7 +196,7 @@ def model_bytes(model: BaseModel) -> bytes:
 
 
 def parse_model[ModelT: BaseModel](
-    data: bytes, *, model_type: type[ModelT], name: str
+    data: bytes, *, allow_nan: bool = True, model_type: type[ModelT], name: str
 ) -> ModelT:
     """Read a model from a JSON file's bytes.
 
@@ -203,6 +204,9 @@ def parse_model[ModelT: BaseModel](
     ----------
     data
         The file's contents.
+    allow_nan
+        Whether to accept ``NaN``, ``Infinity`` and ``-Infinity``. Pydantic reads these
+        as numbers, but JSON has no such values.
     model_type
         The model that the file must hold.
     name
@@ -220,11 +224,20 @@ def parse_model[ModelT: BaseModel](
     """
 
     try:
-        return model_type.model_validate_json(data.decode("utf-8"))
+        text = data.decode("utf-8")
+        model = model_type.model_validate_json(text)
     except UnicodeDecodeError:
         raise DamagedFileError(f"{name} is not UTF-8 text") from None
     except ValidationError as error:
         raise DamagedFileError(f"{name} is not valid: {_describe(error)}") from None
+    if not allow_nan:
+        # Parse the text again, because Pydantic can't turn this off for a field that
+        # takes any JSON value or one that the model ignores.
+        try:
+            from_json(text, allow_inf_nan=False)
+        except ValueError:
+            raise DamagedFileError(f"{name} is not valid JSON") from None
+    return model
 
 
 def path_status(path: Path) -> os.stat_result | None:

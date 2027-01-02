@@ -865,11 +865,11 @@ def _write_outputs(
     bases = pair._bases(folder)
     folder.save_pair(
         {
+            DOMAIN_FILE_NAME: (pair.domain, bases[DOMAIN_FILE_NAME]),
             DOMAIN_COVERAGE_FILE_NAME: (
                 pair.coverage,
                 bases[DOMAIN_COVERAGE_FILE_NAME],
             ),
-            DOMAIN_FILE_NAME: (pair.domain, bases[DOMAIN_FILE_NAME]),
         }
     )
     logger.info(

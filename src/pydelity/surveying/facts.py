@@ -598,7 +598,7 @@ async def measure_facts(
         facts_file, shared = saved
         result = facts_file.model
         if save and shared:
-            folder.save(FACTS_FILE_NAME, basis, data=facts_file.data)
+            folder.save(FACTS_FILE_NAME, basis, data=result)
         elif save:
             folder.select({FACTS_FILE_NAME: basis})
         logger.info("Facts reused from {path}", path=path)

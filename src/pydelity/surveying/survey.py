@@ -2113,7 +2113,7 @@ def publish_survey(plan: _SurveyPlan, *, folder: OutputFolder) -> PdfSurvey:
         basis = _basis(facts=plan.context.facts, survey=survey)
         if source.shared:
             basis = replace(basis, requests=source.saved.requests)
-            folder.save(SURVEY_FILE_NAME, basis, data=source.saved.data)
+            folder.save(SURVEY_FILE_NAME, basis, data=survey)
         else:
             folder.select({SURVEY_FILE_NAME: basis})
     logger.info(
