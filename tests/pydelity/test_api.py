@@ -659,6 +659,58 @@ def test_load_leaves_out_the_page_files_of_another_pdf(
     assert [page.page_index for page in pydelity.load("out").pages] == [1]
 
 
+@pytest.mark.parametrize(
+    ("name", "damage"),
+    [
+        ("domain.json", b"\xffprivate text"),
+        ("domain_coverage.json", b'{"sections":"private text"}'),
+    ],
+)
+def test_load_names_a_malformed_projection_file_and_project_repairs_it_locally(
+    canned_answers: Callable[[str], dict[str, object]],
+    damage: bytes,
+    mock_providers: Callable[..., MockProviders],
+    name: str,
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """Loading names the damage. Projection repairs the pair without a request."""
+
+    mock = mock_providers(**canned_answers(_SCAN))
+    pdf = pdf_path(_SCAN)
+    original = pydelity.run(output_dir="out", pause=False, pdf=pdf)
+    assert original.domain is not None
+    assert original.domain_coverage is not None
+    sent = len(mock.requests)
+    folder = Path("out")
+    damaged = folder / name
+    damaged.write_bytes(damage)
+    if name == "domain_coverage.json":
+        (folder / "domain.json").unlink()
+
+    def contents() -> dict[Path, bytes]:
+        """Read every remaining file, including the index and spending history."""
+
+        return {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+
+    before = contents()
+    with pytest.raises(OutputError) as error:
+        pydelity.load(folder)
+    assert name in str(error.value)
+    assert "private text" not in str(error.value)
+    assert contents() == before
+
+    with pytest.warns(PydelityWarning):
+        rebuilt = pydelity.project(output_dir=folder, pdf=pdf)
+    loaded = pydelity.load(folder)
+    assert len(mock.requests) == sent
+    assert loaded.domain == rebuilt
+    assert rebuilt is not None
+    assert rebuilt == original.domain.model_copy(
+        update={"projected_at": rebuilt.projected_at}
+    )
+    assert loaded.domain_coverage == original.domain_coverage
+
+
 def test_load_of_a_copied_folder_gives_the_results_of_the_original(
     canned_answers: Callable[[str], dict[str, object]],
     mock_providers: Callable[..., MockProviders],
@@ -783,6 +835,29 @@ def test_load_reads_back_what_run_returned_and_costs_add_up(
     )
     assert first.record.cost.output_folder_usd == first.record.cost.run_usd
     assert second.record.steps[0].requests == 1
+
+
+def test_load_rejects_a_non_json_number_in_the_domain_value(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """A bare NaN is invalid JSON even where the schema allows arbitrary values."""
+
+    mock = mock_providers(**canned_answers(_SCAN))
+    pydelity.project(output_dir="out", pdf=pdf_path(_SCAN))
+    sent = len(mock.requests)
+    path = Path("out/domain.json")
+    domain = json.loads(path.read_bytes())
+    domain["value"] = {"amount": float("nan")}
+    malformed = json.dumps(domain, allow_nan=True).encode()
+    assert b'"amount": NaN' in malformed
+    path.write_bytes(malformed)
+
+    with pytest.raises(OutputError, match=r"domain\.json"):
+        pydelity.load("out")
+    assert path.read_bytes() == malformed
+    assert len(mock.requests) == sent
 
 
 def test_load_returns_the_document_only_while_its_page_files_match(
