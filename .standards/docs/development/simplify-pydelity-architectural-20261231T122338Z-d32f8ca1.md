@@ -6,9 +6,8 @@ Cycle: simplify-pydelity-architectural-20261231T122338Z-d32f8ca1
 # Development Plan
 
 `Cycle`: `simplify-pydelity-architectural-20261231T122338Z-d32f8ca1` `Mode`:
-`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
-`Current Increment`: `NONE`
+`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `COMPLETE`
+`Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`: `NONE`
 
 ## Implementation Contract
 
@@ -1153,7 +1152,7 @@ assumes the choice was about the answer files, as the question was.
 
 ### DEV-013 — Remove what is left over and measure the result
 
-`Status`: `PENDING` `Depends On`: `DEV-012` `Acceptance`: `AC-005`, `AC-006`,
+`Status`: `DONE` `Depends On`: `DEV-012` `Acceptance`: `AC-005`, `AC-006`,
 `AC-010`, `AC-011`, `AC-012`, `AC-013`, `AC-014`, `AC-021`, `AC-023`, `AC-025`
 
 **Goal**
@@ -1180,6 +1179,144 @@ imports something that moved.
 Python 3.13 and 3.14 suites, `just test`, `just lint-python`, `just build`,
 `scripts/smoke_installed_wheel.py`, `just docs-build` on the current pages and
 the full comparison. Windows can only be checked in CI after the user pushes.
+
+Results on 2027-01-01, run from the repository root on the final code:
+
+- The full suite gave 728 passed on Python 3.13.9 and on 3.14.10, and 125
+  doctests passed with 1 skipped on each. No existing test broke. In the form
+  `just test` uses, coverage is 89%, against 88% in 0.11.0. The badge was not
+  rewritten.
+- `compare.py behavior --ignore current.json` covered 2,871 tests and cases,
+  18,941 public calls, 61,490 requests, 651,862 files and 3,051 loaded folders.
+  It found the differences accepted in `DEV-007` and `DEV-012` and 13 others.
+  - Eight are in the one case that reaches `current.json` through a link, so its
+    content is compared there. `run.json` now lists `schema_proposed.json` among
+    its inputs. An edit to that file is still allowed, and the cases that edit
+    it give the same results as before. Accepted in place of that case's eight
+    earlier differences, so the total is still 2,647.
+  - Five were `report.html` missing in two cases. `compare.py code`, started
+    during the run, replaced the copy of the source that the run was reading.
+    Both cases match when run again. Run one `compare.py` at a time.
+- The costs logged before and during runs match 0.11.0 in 2,141 of 2,156 cases.
+  The other 15 follow from the page-break decisions in `DEV-007`.
+- A quarter of the stopped-run check from `DEV-012` ran again: 698 stops in
+  normal runs and 891 during recovery. Each loaded as the old or the new result,
+  or as the document before its translation, and each continued. The pattern is
+  the same as in `DEV-012`.
+- `uv build` and `twine check --strict` passed, and
+  `scripts/smoke_installed_wheel.py` passed 19 of 19 checks on that wheel.
+- The docs build passed on the current pages, with links checked in 44 pages. It
+  ran in a scratch copy with Node 24.22.3, because the installed 22.23.3 is too
+  old for it. The reference pages generated before and after this step are
+  identical, and so are the JSON schemas of all models.
+- Ruff, ty and interrogate passed from `.venv` on `examples`, `scripts`, `src`
+  and `tests`. The `just` recipes themselves can't run in the sandbox.
+- Not checked: Windows, which needs CI.
+
+Before and after, counted with the audit's rules:
+
+| Measure                                            | 0.11.0  | Now    |
+| -------------------------------------------------- | ------- | ------ |
+| Code lines                                         | 57,831  | 54,196 |
+| All lines                                          | 102,391 | 99,721 |
+| Modules in the largest import cycle                | 53      | none   |
+| Private names imported across modules              | 340     | 0      |
+| Private attributes read through modules            | 143     | 0      |
+| Private members used on other modules' objects     | 179     | 17     |
+| Imports inside functions                           | 12      | 0      |
+| Pairs of modules where one imports the other       | 789     | 768    |
+| Names imported across modules                      | 2,285   | 2,286  |
+| Fields of the open-run session                     | 51      | 0      |
+| Fields on classes whose objects change             | 380     | 327    |
+| Context variables                                  | 5       | 3      |
+| Top-level fields of `current.json`                 | 9       | 5      |
+| Saves of `current.json`, first run, 20 blank pages | 180     | 136    |
+| Megabytes written to it in that run                | 8.86    | 6.28   |
+| Page passes in that run                            | 40      | 20     |
+| Page renders in that run                           | 116     | 40     |
+| Walks over the scan's projection answer, first run | 4       | 1      |
+| Walks over that answer, rerun and `load`           | 3       | 1      |
+| First run of 20 blank pages, seconds               | 8.48    | 2.77   |
+| Unchanged rerun, seconds                           | 1.69    | 1.53   |
+| `load`, seconds                                    | 0.22    | 0.11   |
+
+Code lines by audited area:
+
+| Area                                                  | 0.11.0 | Now   |
+| ----------------------------------------------------- | ------ | ----- |
+| Saved work: `pipeline/current.py`, `utils/files.py`   | 3,509  | 1,160 |
+| Visible evidence: `utils/visibility.py`               | 1,883  | 1,788 |
+| Evidence and coverage: `projecting/support.py`        | 1,267  | 1,277 |
+| Saved answers: `utils/answers.py`, `check_retries.py` | 1,211  | 831   |
+| Fingerprints: `utils/fingerprints.py`                 | 216    | 336   |
+| Orchestration: `pipeline/runner.py`                   | 2,859  | 2,561 |
+| Spending: `costs/`                                    | 2,587  | 2,575 |
+
+What didn't improve, and why:
+
+- `projecting/support.py` has 10 more code lines. Its gain is in repeated work.
+  The types that keep what matching found in a place cost about what they save.
+  Every row of the audit's coverage table still prevents a wrong result, so no
+  distinction was dropped.
+- `utils/fingerprints.py` has 120 more, `assembling/` 93, `verifying/` 128 and
+  `extracting/` 72. They took over decisions that `pipeline/current.py`,
+  `utils/answers.py` and the separate schema requests made before, and hold the
+  types that replaced text built in place. The package as a whole has 3,635
+  fewer code lines, so the savings aren't only moved code.
+- `costs/` is almost the same size. Typed targets replaced identities that were
+  read from display text, which added as much as the simpler plan removed. Every
+  kind of gap in the spending history was kept. Reporting fewer is trade-off 3,
+  which isn't approved.
+- The number of names imported across modules is flat. Making 264 shared names
+  public removes the private ones without lowering coupling. The cycle, the
+  session and the pairs of modules are where coupling fell.
+- `cost_state.json` is still written twice per response. The scope doesn't ask
+  for less.
+- An unchanged rerun still draws each page once to compare its evidence.
+  Trusting a saved image instead is trade-off 6, which isn't approved.
+- The run's own state went from 32 to 36 fields, because it now holds what the
+  steps used to share through the session.
+
+**Implementation Notes**
+
+- Removed what nothing reaches or what had no effect, among them a second write
+  of an unchanged domain file, a branch for evidence that assembly never sends
+  and three checks that an earlier one already makes. With a log message in each
+  branch believed unreachable, the full suite reached none of them.
+- Repeated rules now have one definition: which display settings hide a field,
+  how the ledger is opened and which errors mean unreadable model output.
+- About 60 comments name the wrong result that a special case prevents. Four
+  read-only reviews of the audited files found the missing ones.
+- Private members still used across modules, each on an object that users
+  receive, where a public name would add to the API or the saved files:
+  `PydelityError._for_display` and `_diagnostic`,
+  `AccountingSummary._incomplete` and `_uncertain`, `CostEstimate._summary`,
+  `StepEstimate._conditional`, `_growth` and `_work`, `Config._config_path`,
+  `CheckFailure._condition` and `_with_condition`, `Text._language_key` and
+  `_batch_language`, `AnswerRecord._without_texts`, and `_outcomes` on answer
+  files. `_mupdf`, `_asdict` and `_replace` belong to libraries.
+- Imports for type checking only, which never run: `providers/uploads.py` and
+  `providers/ledger_model.py` name each other's types. `costs/accounting.py`,
+  `providers/ledger_model.py`, `utils/pdf.py`, `projecting/decoding.py` and
+  `assembling/prompts.py` name a later module's. Removing them would mean weaker
+  types.
+- For Tester: `build_survey`, `open_pdf` and `write_text_atomic` exist only for
+  the tests, as do a `SpendGuard` without a journal, `reserve` without an
+  invocation, and rendering without a source or a view. They can go once the
+  tests stop using them.
+- For Tester: the existing tests don't notice when these rules are removed. A
+  page range that was cut again asks for a new review. Form fields are drawn
+  after other annotations. A page whose review changed is outdated when the PDF
+  isn't at hand. The forecast from before a cut is kept.
+- For Tester: `test_two_async_surveys_on_different_folders_run_in_one_loop`
+  needs two requests to overlap within 2 seconds. It failed twice while other
+  heavy work was running and passed in every run on an idle computer.
+- For Documenter: the reference pages need no change from this step.
+- For Auditor: `.standards/CONTEXT.md` describes 0.11.0 and still names
+  `plan_pages` and private helpers that are now public.
+- Seen and left alone, since it is an unrelated defect also in 0.11.0: a schema
+  reviewer's last correction that holds `NaN` stops the run with a plain
+  `ValueError`.
 
 ## Plan Notes
 
