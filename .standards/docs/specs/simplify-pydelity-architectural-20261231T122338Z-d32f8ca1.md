@@ -14,8 +14,8 @@ outcomes.
 
 Use the released source at `86e174a` and `.standards/CONTEXT.md` sections 1–5 as
 the comparison. In this design **user** refers to settled decisions in
-`graveyard/decisions_and_backlog.md`, the current scope and the four verdict
-decisions in the active request. **Guide** refers to
+`graveyard/decisions_and_backlog.md`, the current scope and the approved verdict
+and `load` decisions in the active request. **Guide** refers to
 `docs/src/content/docs/guides/`, in particular `reruns.md`, `outputs.md`,
 `page-extraction.md`, `projection.md` and `costs.md`. **Design** identifies a
 choice of mechanism. Where a design choice affects observable behavior, the
@@ -38,8 +38,10 @@ replacement and account for a charge.
 Replace the private index in one cutover. For page breaks, use one
 interpretation of each verdict for checking and assembly. A verdict can need
 correction and still contain usable links. The user approved the four rules in
-[Page-break verdicts](#page-break-verdicts) and their specified effects only.
-Keep all other guarantees. None of the eight trade-offs below is approved.
+[Page-break verdicts](#page-break-verdicts) and their specified effects. The
+user also approved one change to `load` under `AC-013`. Report a malformed
+projection file by name so callers can tell corruption from missing or stale
+work. Keep all other guarantees. None of the eight trade-offs below is approved.
 
 ### Trade-offs for the user
 
@@ -125,8 +127,9 @@ below. Use them to compare choices only.
   its implementation.
 - `AC-012` — The comparison includes the whole package, index, open operation
   and repeat work.
-- `AC-013` — The offline comparison uses the release for all outputs except the
-  approved effects on verdict checks, review and dependent results.
+- `AC-013` — Compare public behavior and outputs with the release offline. Allow
+  only the approved verdict effects and the `OutputError` for malformed
+  projection files described under Damage.
 - `AC-014` — All three adapters keep the same requests except where the approved
   rules change retry feedback, review or downstream evidence.
 - `AC-015` — Selective reconstruction preserves paid work except where the
@@ -145,14 +148,15 @@ below. Use them to compare choices only.
 - `AC-022` — The user settled marker locations, furniture, misfiled container
   pairs and competing links. The contract below records each choice.
 - `AC-023` — Resource limits use the audit's cases and measurement boundaries.
-- `AC-024` — Failure boundaries below define required permanent offline
-  protection. Tester establishes its effectiveness.
+- `AC-024` — Permanent offline evidence covers the failure boundaries below,
+  including the distinction between malformed and missing or stale projection
+  files. Tester establishes its effectiveness.
 - `AC-025` — Existing package, platform and quality gates remain with
   development and verification.
 - `AC-026` — The approved run uses the same accounting, report and reuse path.
   Approval and live evidence belong to later work.
-- `AC-027` — The index cutover, verdict checks, retry costs and assembly
-  outcomes determine the documentation work.
+- `AC-027` — Cover the index cutover, verdict checks, retry costs and assembly
+  outcomes. Align the Python reference with the inspection rules under Damage.
 
 ## Components
 
@@ -160,7 +164,8 @@ Source paths below are under `src/pydelity/` and test paths under
 `tests/pydelity/`.
 
 - `api.py` and `cli.py` keep the 52 public names, signatures, settings,
-  defaults, prompts for approval, progress, summaries and errors.
+  defaults, prompts for approval, progress, summaries and errors except when
+  `load` finds a malformed `domain.json` or `domain_coverage.json`.
   `pipeline/runner.py` owns one operation. Keep the ordered seven steps and
   their existing shared entry points. Select an endpoint for a standalone call.
   Pass the checked source, relevant options, typed prerequisites, saved
@@ -280,10 +285,38 @@ outputs. Warn and reconstruct local JSON, refresh affected survey, pages or
 judgments and refresh unusable managed upload metadata. Stop on changed private
 answer files or crops before paying for their replacement. Leave edited report
 files alone and suppress an unsafe report. Refuse unrecognized destinations.
-Inspection preserves named errors for unreadable or malformed selected content
-and missing required figure images and withholds mismatches and dependents,
-including survey and pages without facts. Spending remains independently
-readable.
+
+In 0.11.0, `load` silently omits both projection outputs when either is
+malformed. The user approved a named error in this case as an exception to
+`AC-013` for read-only inspection alone.
+
+- Once the document and schema notes are current, inspect only the pair selected
+  in `current.json`. Ignore withdrawn, pending and untracked files. If
+  `current_projection` cannot return the pair, the runner applies its existing
+  readability check to each present file using the bytes already read.
+- Raise `OutputError` naming `domain.json` or `domain_coverage.json` without
+  quoting the file's contents if it fails UTF-8 decoding, JSON parsing or
+  validation against `DomainFile` or `DomainCoverageFile`, respectively. This
+  error takes precedence even if the other file is missing or stale. A
+  `domain_invalid` review issue concerns the extracted value and does not make
+  the file malformed.
+- Otherwise, if either file is missing or well-formed but stale, return `None`
+  for both `domain` and `domain_coverage`. This includes a mismatch in bytes,
+  inputs, links or reconstructed results. Keep the current document and notes.
+  Never expose half a pair.
+
+Keep all other inspection rules. Omit a page with a missing or changed figure
+image and keep other current pages and the verdicts between them. Withhold the
+survey and pages without facts, the document without all its pages and verdicts,
+and notes that depend on a malformed or mismatched local `schema_proposed.json`.
+Withhold dependent results and any run record listing unavailable notes or
+domain data. These omissions leave accounting available.
+
+Keep named `OutputError` for malformed selected run, facts, survey, page,
+verdict, document and schema notes files. Preserve existing folder, binding,
+path, read and accounting errors. Inspection never repairs files. Estimates,
+reuse and repair are unchanged. A later run can still recut a missing image or
+rebuild the pair from valid saved work without another request.
 
 **Schema.** `proposing/domain_schema.py` resolves the source once, before
 spending on a run that needs it. A supplied schema wins even through an alias.
@@ -740,8 +773,9 @@ counts, nested revisions and cancellation require lasting evidence.
    even from a recovered child. Use saved inputs and proven historical evidence
    instead of opening the source PDF. Apply step checks and deterministic
    reconstruction once, in order, with no writes, pending promotion or new
-   requests. Withhold anything that needs a request or no longer describes the
-   selected files. Remove the duplicate `_load_*` relationship pass.
+   requests. Apply the error rules under Damage. Withhold anything that needs a
+   request or no longer describes the selected files. Remove the duplicate
+   `_load_*` relationship pass.
 
 ### What invalidates a result
 
@@ -899,17 +933,18 @@ only with all window answers.
   Window completion order cannot change grouping, conflicts or support. Keep
   every distinction in context section 3 through final pointers, gaps and
   review. Coverage never changes request count.
-- `AC-009`, `AC-015`, `AC-016` — Inspection, preview and execution agree for the
-  same available evidence. An unselected page needing even a local repair cannot
-  complete the set for breaks or assembly. Preserve every answer the rerun guide
-  permits after refusal, interruption or review changes. The only exceptions to
-  0.11.0 reuse are new strict failures under the approved rules and requests
-  whose inputs those rules change. Use the same correction and exhaustion rules
-  throughout. Preserve eligible texts in a partially usable batch, unaffected
-  survey ranges and matching chain windows. A local recheck cannot spend or
-  grant exhaustion. An interrupted save of identical bytes preserves one
-  complete record with its own review and retry evidence. An unchanged rerun of
-  completed work sends zero, including after exhaustion or upload expiry.
+- `AC-009`, `AC-015`, `AC-016` — Inspection, preview and execution agree on what
+  is current given the same evidence. An unselected page needing even a local
+  repair cannot complete the set for breaks or assembly. Preserve every answer
+  the rerun guide permits after refusal, interruption or review changes. The
+  only exceptions to 0.11.0 reuse are new strict failures under the approved
+  rules and requests whose inputs those rules change. Use the same correction
+  and exhaustion rules throughout. Preserve eligible texts in a partially usable
+  batch, unaffected survey ranges and matching chain windows. A local recheck
+  cannot spend or grant exhaustion. An interrupted save of identical bytes
+  preserves one complete record with its own review and retry evidence. An
+  unchanged rerun of completed work sends zero, including after exhaustion or
+  upload expiry.
 - `AC-010`, `AC-020` — Estimates and execution agree on pauses for the same
   outcomes. Corrections cannot authorize undisclosed work. If any initially
   planned request lacks a key, send nothing. Each send has one authorized
@@ -948,13 +983,17 @@ only with all window answers.
   before any write or send. Compare public behavior, page through report, and
   actual request content and order within each invocation on Anthropic, Google
   and OpenAI against 0.11.0 with the same approved fixtures, inputs and stand-in
-  answers. Trace each substantive difference to a specific approved marker or
-  box rule. Allow only its check and review outcomes, retries, changed grouping
-  and results or requests that depend on those changes. Unaffected work must
-  match, including initial prompts, schemas, evidence and hints for the same
-  inputs. Distinguish incidental run identifiers, times and paths from content
-  and linkage. Preserve probe and prompt versions at 1 and output versions at
-  `"1.0"`.
+  answers. Apart from the `load` exception below, trace each substantive
+  difference to a specific approved marker or box rule. Allow only its check and
+  review outcomes, retries, changed grouping and results or requests that depend
+  on those changes. Unaffected work must match, including initial prompts,
+  schemas, evidence and hints for the same inputs. Distinguish incidental run
+  identifiers, times and paths from content and linkage. Preserve probe and
+  prompt versions at 1 and output versions at `"1.0"`.
+- `AC-013` — Each version reads its own folder. For a malformed selected
+  `domain.json` or `domain_coverage.json`, `load` must raise `OutputError`
+  naming that file. In all other cases under Damage, preserve the partial result
+  or error from 0.11.0. Inspection never writes or spends money.
 - `AC-017` — No action, including cleanup, repair or overwrite, changes a
   protected input or unowned file. Selecting a local schema grants no write
   access. Only the specified schema transition can replace an edit.
@@ -966,6 +1005,10 @@ only with all window answers.
   breaks. Include correction, exhaustion, selective refresh and unchanged reuse.
   Only made-up or approved fixture PDFs with stand-ins may exercise recovery
   without separate permission. Leave user PDFs and saved runs untouched.
+- `AC-024` — For each projection file, distinguish malformed content from a
+  missing or well-formed but stale file. Cover a malformed file with a missing
+  partner. A partial result never includes half a pair. A rerun can still
+  rebuild the pair from valid saved answers without a request.
 - `AC-025` — Preserve Python 3.13 and 3.14 suite, doctest, lint, typing,
   docstring, docs and package build gates and Windows installation and use.
 - `AC-026` — Only after user approval of documents and spend, one Claude Opus
@@ -973,7 +1016,9 @@ only with all window answers.
   and report costs, and an unchanged rerun with no sends. No other live calls.
 - `AC-027` — The README, guides and reference agree on all changed behavior,
   including verdict checks, possible extra requests, what assembly applies or
-  lists for review, and the fresh-folder requirement.
+  lists for review, and the fresh-folder requirement. The `load` docstring and
+  generated Python reference name both projection files under `OutputError` and
+  explain when `load` omits the pair or a page with a missing image.
 
 ## Build Plan
 
@@ -1000,9 +1045,10 @@ only with all window answers.
    reporting together. MODIFY `pipeline/current.py`, MODIFY
    `pipeline/runner.py`, MODIFY `utils/answers.py`, MODIFY `utils/files.py`,
    MODIFY `utils/pdf.py`, MODIFY `api.py`, MODIFY `report/` and update affected
-   step callers. Move answer naming, saving and cleanup with their callers.
-   Retire session access, reverse imports, old index shape and duplicate
-   planning in the same change. No dual reader or temporary adapter survives.
+   step callers. Apply the named projection errors at the runner's inspection
+   boundary. Move answer naming, saving and cleanup with their callers. Retire
+   session access, reverse imports, old index shape and duplicate planning in
+   the same change. No dual reader or temporary adapter survives.
 5. Carry permanent offline protection with each change. Compare the integrated
    package and resources with the release, remove remaining duplication and
    align affected documentation before the final gates. Later verification owns
@@ -1018,6 +1064,9 @@ only with all window answers.
   folder with its writing version. Use a fresh output folder for the new
   version. This can repeat paid work and starts a separate spending history.
   Roll back with 0.11.0 and its original folder, never by mixing files.
+- **Malformed projection files.** Callers that relied on a partial result when a
+  selected projection file was malformed now get `OutputError`. They receive no
+  `RunResult` from that call. The files and spending history stay intact.
 - **Verdict changes.** A marker with only a row or a furniture table paired with
   a container can now cause extra paid requests, including when a saved answer
   first fails the new check. Retry limits, reservations and `max_cost` still
