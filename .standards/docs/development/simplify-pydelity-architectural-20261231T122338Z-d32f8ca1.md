@@ -6,9 +6,8 @@ Cycle: simplify-pydelity-architectural-20261231T122338Z-d32f8ca1
 # Development Plan
 
 `Cycle`: `simplify-pydelity-architectural-20261231T122338Z-d32f8ca1` `Mode`:
-`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
-`Current Increment`: `NONE`
+`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `COMPLETE`
+`Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`: `NONE`
 
 ## Implementation Contract
 
@@ -1012,9 +1011,8 @@ Results on 2027-01-01, run from the repository root:
 
 ### DEV-012 — Replace the folder index and the open-run session
 
-`Status`: `IN_PROGRESS` `Depends On`: `DEV-011` `Acceptance`: `AC-004`,
-`AC-005`, `AC-006`, `AC-009`, `AC-011`, `AC-013`, `AC-015`, `AC-017`, `AC-018`,
-`AC-023`
+`Status`: `DONE` `Depends On`: `DEV-011` `Acceptance`: `AC-004`, `AC-005`,
+`AC-006`, `AC-009`, `AC-011`, `AC-013`, `AC-015`, `AC-017`, `AC-018`, `AC-023`
 
 **Goal**
 
@@ -1134,10 +1132,10 @@ assumes the choice was about the answer files, as the question was.
   expected $4.57 instead of $0.83, and could have stopped at `max_cost` for
   nothing. An estimate now counts an unselected page only when it fits the saved
   survey.
-- `load` leaves out a page whose figure image is missing, and a damaged
-  `domain.json` or `domain_coverage.json`. That is what 0.11.0 does, although
-  the design and the Python reference say it raises an error. The conflict is
-  open. See Corrections after testing.
+- `load` leaves out a page whose figure image is missing or changed, as in
+  0.11.0. It raises an error for a malformed `domain.json` or
+  `domain_coverage.json`, which 0.11.0 leaves out. See Corrections after
+  testing.
 - Dropped because nothing reaches them: two errors in `load` about a survey or
   recovery permission that no longer fits, and its branches for other major
   schema versions.
@@ -1153,8 +1151,9 @@ assumes the choice was about the answer files, as the question was.
   canceled while a request is recorded leaves no open request, and the estimate
   after a changed survey.
 - For Documenter: `current.json` is described in `first-survey.md`,
-  `domain-schema.md`, `outputs.md`, `python.md` and `reruns.md`. The errors
-  listed for `load` in the Python reference need the correction above.
+  `domain-schema.md`, `outputs.md`, `python.md` and `reruns.md`. The Python
+  reference has to be generated again for the new `load` docstring. It still
+  says that a missing figure image raises an error.
 
 **Corrections after testing**
 
@@ -1219,13 +1218,54 @@ Results on 2027-01-02, all on the final source:
   which needs CI. The wheel, `scripts/smoke_installed_wheel.py` and the docs
   build were not run again after these corrections.
 
-Open, for Architect. `load` leaves out a page whose figure image is missing, and
-a `domain.json` or `domain_coverage.json` that is malformed. 0.11.0 does the
-same in all 44 combinations of file and damage that were tried. `AC-013` asks
-for the same results as 0.11.0. The Damage section of the design asks for named
-errors in these cases, and so does the Python reference. A malformed
-`schema_proposed.json` hides the notes and the domain data in both versions.
-Every other malformed result already raises a named error.
+Malformed projection files, settled by the user and the Damage section on
+2027-01-02:
+
+- `load` raises `OutputError` naming `domain.json` or `domain_coverage.json`
+  when that file is shown but isn't UTF-8, JSON or its model. Each file is
+  checked on its own, so a missing or outdated partner doesn't hide the damage,
+  and `domain.json` is named first when both are malformed. Otherwise a missing
+  or outdated file still gives `None` for both.
+- The cause was in `_load_domain` in `pipeline/runner.py`. It was the only
+  reader of a shown result that didn't call `_check_readable` when its step
+  could not use the file. The other seven already did.
+- The docstrings of `load` and `load_run` name both files and say when the pair
+  or a page is left out. They no longer say that another major schema version
+  raises an error, because neither version does that for a file that was
+  changed.
+- Estimates, reuse and repair are unchanged.
+
+Results on 2027-01-02 on the final source, `e6ed809` plus the uncommitted change
+to `api.py` and `pipeline/runner.py`:
+
+- `.cache/release_comparison/damage.py` is new and kept. It damages the saved
+  files of made-up runs in 248 ways on each version, loads each folder and
+  checks that `load` changed no file and that no error repeats words put in the
+  file. Each projection file is tried untouched, malformed in six ways and
+  missing or outdated in five, in every combination with the other. The rest are
+  the eight other saved files, a recovered folder, page images, and a malformed
+  pair behind a changed input. On the working copy it also checks that a
+  malformed pair that is withdrawn or not recorded is ignored.
+- 112 of the 248 differ from 0.11.0. All have a malformed projection file, and
+  the error names it. The other 136 match, including missing and outdated pairs,
+  and pages with a missing or changed image. Half a pair was never returned.
+- After each of 12 malformed files, an estimate expected no cost, and `project`
+  rebuilt the same pair with no request.
+- The full suite gave 732 passed on Python 3.13.9 and on 3.14.10. 125 doctests
+  passed with 1 skipped on each. Ruff, ty and interrogate passed on `examples`,
+  `scripts`, `src` and `tests`.
+- `compare.py behavior --ignore current.json` covered the same 2,872 tests and
+  cases as above. Eight differences are new, in the four cases that cut a
+  projection file short and then load it. They are now accepted, which makes
+  1,979 in all. No other result changed.
+- `stops.py` passed all 96 of its tests. They ran in one part, which covers
+  every stopped folder. The 768 above is eight times 96, which fits a run in
+  eight parts. The sample of second stops depends on the number of parts and was
+  not counted this time.
+- `compare.py resources` was not run again. A current pair is loaded as before,
+  and the new check reuses bytes already read. The limits listed above still
+  hold for power failures, Windows, the wheel and the docs build.
+- No existing test covers these errors. `AC-024` asks for permanent ones.
 
 ### DEV-013 — Remove what is left over and measure the result
 
@@ -1297,8 +1337,8 @@ counts of names, members, fields and pairs of modules are from before them:
 
 | Measure                                            | 0.11.0  | Now    |
 | -------------------------------------------------- | ------- | ------ |
-| Code lines                                         | 57,831  | 54,240 |
-| All lines                                          | 102,391 | 99,815 |
+| Code lines                                         | 57,831  | 54,246 |
+| All lines                                          | 102,391 | 99,839 |
 | Modules in the largest import cycle                | 53      | none   |
 | Private names imported across modules              | 340     | 0      |
 | Private attributes read through modules            | 143     | 0      |
@@ -1329,7 +1369,7 @@ Code lines by audited area:
 | Evidence and coverage: `projecting/support.py`        | 1,267  | 1,277 |
 | Saved answers: `utils/answers.py`, `check_retries.py` | 1,211  | 831   |
 | Fingerprints: `utils/fingerprints.py`                 | 216    | 336   |
-| Orchestration: `pipeline/runner.py`                   | 2,859  | 2,567 |
+| Orchestration: `pipeline/runner.py`                   | 2,859  | 2,573 |
 | Spending: `costs/`                                    | 2,587  | 2,566 |
 
 What didn't improve, and why:
@@ -1341,7 +1381,7 @@ What didn't improve, and why:
 - `utils/fingerprints.py` has 120 more, `assembling/` 94, `verifying/` 128 and
   `extracting/` 72. They took over decisions that `pipeline/current.py`,
   `utils/answers.py` and the separate schema requests made before, and hold the
-  types that replaced text built in place. The package as a whole has 3,591
+  types that replaced text built in place. The package as a whole has 3,585
   fewer code lines, so the savings aren't only moved code.
 - `costs/` is almost the same size. Typed targets replaced identities that were
   read from display text, which added as much as the simpler plan removed. Every
@@ -1429,3 +1469,8 @@ What didn't improve, and why:
 `7d2ff86 plus src and scripts 9c00453b3955, test_api.py 0206d30d11ff, scope 47ed3c3e1a1e, specs 08de0c29e445, context c27178c68bac`
 `Next Action`:
 `Apply the corrected Damage rule for load. If it matches 0.11.0, change no code and record it in DEV-012. Otherwise change load and rerun the affected checks. Then set DEV-012 to DONE and the plan to COMPLETE, run check, pop frame 1 and resume TESTING.`
+
+Resumed and finished on 2027-01-02. The corrected rule differs from 0.11.0 for
+malformed projection files only, so `load` changed there. `DEV-012` has the
+results. The scope, the context and `test_api.py` are unchanged since this
+entry.

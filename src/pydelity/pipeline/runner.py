@@ -2194,8 +2194,14 @@ def _load_domain(
     Returns
     -------
     tuple[SchemaNotesFile | None, DomainFile | None, DomainCoverageFile | None]
-        The notes, the filled domain and its coverage report. Each is ``None`` when
-        it is missing or no longer current.
+        The notes, the filled domain and its coverage report. The notes are ``None``
+        when they are missing or no longer current. The other two are both ``None``
+        when either file is.
+
+    Raises
+    ------
+    OutputError
+        If one of these files is not valid.
     """
 
     if document is None:
@@ -2207,7 +2213,15 @@ def _load_domain(
         )
         return None, None, None
     outputs = current_projection(document, folder=folder, notes=notes)
-    return (notes, None, None) if outputs is None else (notes, *outputs)
+    if outputs is None:
+        # Each file is checked on its own, so a missing or outdated one does not hide
+        # damage in the other.
+        _check_readable(DOMAIN_FILE_NAME, folder=folder, model_type=DomainFile)
+        _check_readable(
+            DOMAIN_COVERAGE_FILE_NAME, folder=folder, model_type=DomainCoverageFile
+        )
+        return notes, None, None
+    return notes, *outputs
 
 
 def _load_facts(folder: OutputFolder) -> PdfFacts | None:
@@ -4158,13 +4172,18 @@ def load_run(output_dir: Path, *, recover_obscured: str | None = None) -> RunRes
         verdicts, document, notes, domain and report are empty or ``None`` without
         ``pdf_facts.json``.
 
+        If ``domain.json`` or ``domain_coverage.json`` is missing or no longer
+        current, both are ``None``. A page whose figure image is missing or changed is
+        left out, and so is every result that needs that page. The other pages are
+        still returned.
+
     Raises
     ------
     OutputError
         If the folder does not exist, holds none of those files, or holds one that
-        is not valid JSON, does not match its schema or has another major schema
-        version, verdict files, ``document.json`` and ``schema_notes.json`` included.
-        A damaged ``domain.json`` or ``domain_coverage.json`` is left out instead.
+        is not valid JSON or does not match its schema. The error names the file.
+        ``domain.json`` and ``domain_coverage.json`` are read only when
+        ``document.json`` and ``schema_notes.json`` are current.
     """
 
     return _load_result(inspect_output(output_dir, pdf_sha256=recover_obscured))

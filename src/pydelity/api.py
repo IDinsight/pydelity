@@ -1274,13 +1274,18 @@ def load(
         absent; the pages, verdicts, document, notes, domain and coverage report are
         empty or ``None`` without ``pdf_facts.json``.
 
+        If ``domain.json`` or ``domain_coverage.json`` is missing or no longer
+        current, both are ``None``. A page whose figure image is missing or changed is
+        left out, and so is every result that needs that page. The other pages are
+        still returned.
+
     Raises
     ------
     OutputError
         If the folder does not exist, holds none of those files, or holds one that
-        is not valid JSON, does not match its schema or has another major schema
-        version, verdict files, ``document.json`` and ``schema_notes.json`` included.
-        A damaged ``domain.json`` or ``domain_coverage.json`` is left out instead.
+        is not valid JSON or does not match its schema. The error names the file.
+        ``domain.json`` and ``domain_coverage.json`` are read only when
+        ``document.json`` and ``schema_notes.json`` are current.
     """
 
     return load_run(Path(output_dir), recover_obscured=recover_obscured)
